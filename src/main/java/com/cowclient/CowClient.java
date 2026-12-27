@@ -89,9 +89,9 @@ public class CowClient implements ClientModInitializer {
 		if (id.contains("lapis")) return 0xFF4070FF;
 		if (id.contains("debris")) return 0xFFFF7030;
 		if (id.contains("copper")) return 0xFFFF9050;
-		int c = Registries.BLOCK.get(Identifier.of(id)).getDefaultMapColor().color;
+		int map = Registries.BLOCK.get(Identifier.of(id)).getDefaultMapColor().color;
 		// mix with white so dark blocks stay visible
-		return 0xFF000000 | (((c >> 1) & 0x7F7F7F) + 0x7F7F7F);
+		return 0xFF000000 | (((map >> 1) & 0x7F7F7F) + 0x7F7F7F);
 	}
 
 	public static Module get(String name) {
