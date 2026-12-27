@@ -3,7 +3,13 @@ package com.cowclient;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import com.cowclient.mixin.ClientAccessor;
+import com.cowclient.mixin.LivingAccessor;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.entity.decoration.EndCrystalEntity;
+import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.util.ActionResult;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
@@ -40,7 +46,7 @@ public class CowClient implements ClientModInitializer {
 		add("StorageESP", "ESP", "chest", "Chests, shulkers, barrels and more").number("Range (chunks)", 6, 1, 12)
 				.color("Chests", 0xFFAA00).color("Ender chests", 0xB050FF).color("Shulkers", 0xFF55CC).color("Barrels", 0xC08040)
 				.color("Furnaces", 0xAAAAAA).color("Hoppers etc.", 0x55DDFF).color("Other storage", 0x55FF88);
-		add("BlockESP", "ESP", "diamond_ore", "Blocks picked in the Blocks tab").number("Range (chunks)", 6, 1, 12).number("Max boxes", 400, 50, 1500);
+		add("BlockESP", "ESP", "diamond_ore", "Blocks picked in the Blocks tab").number("Range (chunks)", 6, 1, 12).number("Max boxes", 400, 50, 1500).bool("Tracers", false);
 		add("Tracers", "ESP", "arrow", "Lines to players").color("Color", 0xFF4040);
 		add("Nametags", "Visuals", "name_tag", "Name, health and held item").bool("Health", true).bool("Held item", true).color("Text color", 0xFFFFFF);
 		add("NameProtect", "Visuals", "writable_book", "Hides your name on your screen");
@@ -54,6 +60,11 @@ public class CowClient implements ClientModInitializer {
 		add("AutoSprint", "Player", "leather_boots", "Sprints when you walk forward");
 		add("AutoTool", "Player", "diamond_pickaxe", "Picks the fastest hotbar tool");
 		add("AutoRespawn", "Player", "red_bed", "Respawns instantly");
+		add("CrystalOptimizer", "Optimize", "end_crystal", "Hit crystals vanish instantly");
+		add("FastCrystal", "Optimize", "obsidian", "No delay placing crystals");
+		add("NoMissDelay", "Optimize", "diamond_sword", "No pause after a missed swing");
+		add("NoJumpDelay", "Optimize", "rabbit_foot", "Jump again with no delay");
+		add("ShieldBreaker", "Optimize", "diamond_axe", "Swaps to an axe on blocking players");
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
 	}
@@ -70,7 +81,17 @@ public class CowClient implements ClientModInitializer {
 	public static int blockColor(String id) {
 		Integer c = BLOCK_COLORS.get(id);
 		if (c != null) return c;
-		return 0xFF000000 | Registries.BLOCK.get(Identifier.of(id)).getDefaultMapColor().color;
+		if (id.contains("diamond")) return 0xFF30F0FF;
+		if (id.contains("emerald")) return 0xFF30FF60;
+		if (id.contains("gold")) return 0xFFFFE030;
+		if (id.contains("iron")) return 0xFFFFC0A0;
+		if (id.contains("redstone")) return 0xFFFF3030;
+		if (id.contains("lapis")) return 0xFF4070FF;
+		if (id.contains("debris")) return 0xFFFF7030;
+		if (id.contains("copper")) return 0xFFFF9050;
+		int c = Registries.BLOCK.get(Identifier.of(id)).getDefaultMapColor().color;
+		// mix with white so dark blocks stay visible
+		return 0xFF000000 | (((c >> 1) & 0x7F7F7F) + 0x7F7F7F);
 	}
 
 	public static Module get(String name) {
@@ -95,6 +116,12 @@ public class CowClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		load();
+		AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+			// with weakness the hit may not break it, so leave the crystal alone
+			if (world.isClient() && on("CrystalOptimizer") && entity instanceof EndCrystalEntity
+					&& !player.hasStatusEffect(StatusEffects.WEAKNESS)) entity.discard();
+			return ActionResult.PASS;
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(CowClient::tick);
 		HudElementRegistry.addLast(Identifier.of("cowclient", "hud"),
 				(context, counter) -> Hud.render(context, counter.getTickProgress(false)));
@@ -130,6 +157,19 @@ public class CowClient implements ClientModInitializer {
 		}
 
 		if (mc.currentScreen != null || on("Freecam")) return;
+
+		if (on("NoMissDelay")) ((ClientAccessor) mc).cowclient$setAttackCooldown(0);
+		if (on("NoJumpDelay")) ((LivingAccessor) p).cowclient$setJumpingCooldown(0);
+		if (on("FastCrystal") && p.getMainHandStack().isOf(Items.END_CRYSTAL)) ((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
+
+		if (on("ShieldBreaker") && mc.crosshairTarget instanceof EntityHitResult aim
+				&& aim.getEntity() instanceof PlayerEntity enemy && enemy.isBlocking()) {
+			for (int i = 0; i < 9; i++) {
+				if (!p.getInventory().getStack(i).isIn(ItemTags.AXES)) continue;
+				p.getInventory().setSelectedSlot(i);
+				break;
+			}
+		}
 
 		if (on("AutoSprint") && mc.options.forwardKey.isPressed() && !p.isSneaking() && !p.horizontalCollision
 				&& p.getHungerManager().getFoodLevel() > 6) p.setSprinting(true);

@@ -12,6 +12,8 @@
 		"CameraMixin",
 		"EntityMixin",
 		"GameRendererMixin",
-		"TextMixin"
+		"TextMixin",
+		"ClientAccessor",
+		"LivingAccessor"
 	]
 }

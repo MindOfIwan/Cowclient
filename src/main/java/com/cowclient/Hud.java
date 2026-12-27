@@ -39,7 +39,11 @@ public class Hud {
 			int sr = wantStorage ? sm.get("Range (chunks)") : 0, br = wantBlocks ? bm.get("Range (chunks)") : 0;
 			int radius = Math.max(sr, br);
 			int px = mc.player.getBlockX() >> 4, pz = mc.player.getBlockZ() >> 4;
-			for (int cx = px - radius; cx <= px + radius; cx++) for (int cz = pz - radius; cz <= pz + radius; cz++) {
+			List<int[]> chunks = new ArrayList<>();
+			for (int x = px - radius; x <= px + radius; x++) for (int z = pz - radius; z <= pz + radius; z++) chunks.add(new int[] { x, z });
+			chunks.sort(Comparator.comparingInt((int[] c) -> (c[0] - px) * (c[0] - px) + (c[1] - pz) * (c[1] - pz)));
+			for (int[] c : chunks) {
+				int cx = c[0], cz = c[1];
 				WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
 				if (chunk == null) continue;
 				if (wantStorage && Math.abs(cx - px) <= sr && Math.abs(cz - pz) <= sr) for (var e : chunk.getBlockEntities().entrySet()) {
@@ -91,7 +95,14 @@ public class Hud {
 		if (mc.player == null || mc.world == null || mc.options.hudHidden) return;
 
 		for (Found f : storage) if (CowClient.on("StorageESP")) box(ctx, f.pos, f.color.getAsInt());
-		for (Found f : blocks) if (CowClient.on("BlockESP")) box(ctx, f.pos, f.color.getAsInt());
+		for (Found f : blocks) {
+			if (!CowClient.on("BlockESP")) break;
+			box(ctx, f.pos, f.color.getAsInt());
+			if (CowClient.get("BlockESP").get("Tracers") == 1) {
+				double[] s = project(toCamera(Vec3d.ofCenter(f.pos)));
+				if (s != null) line(ctx, ctx.getScaledWindowWidth() / 2.0, ctx.getScaledWindowHeight() / 2.0, s[0], s[1], f.color.getAsInt());
+			}
+		}
 
 		for (Entity e : mc.world.getEntities()) {
 			if (e == mc.player && !CowClient.on("Freecam")) continue;

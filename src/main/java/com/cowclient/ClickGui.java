@@ -16,7 +16,7 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 public class ClickGui extends Screen {
-	private static final String[] TABS = { "Combat", "ESP", "Visuals", "Player", "Blocks" };
+	private static final String[] TABS = { "Combat", "ESP", "Visuals", "Player", "Optimize", "Blocks" };
 	private static final Identifier COW = Identifier.of("cowclient", "textures/cow.png");
 	private static final int W = 320, H = 232;
 	private static String tab = "Combat", search = "";
@@ -157,11 +157,11 @@ public class ClickGui extends Screen {
 			return;
 		}
 		for (int i = 0; i < TABS.length; i++) {
-			int x = left + 4 + i * 63;
+			int x = left + 4 + i * 52;
 			boolean active = TABS[i].equals(tab);
-			ctx.fill(x, top + 27, x + 60, top + 43, active ? 0xFF33333D : 0xFF202027);
-			if (active) ctx.fill(x, top + 41, x + 60, top + 43, CowClient.accent());
-			ctx.drawCenteredTextWithShadow(textRenderer, TABS[i], x + 30, top + 31, active ? 0xFFFFFFFF : 0xFF999999);
+			ctx.fill(x, top + 27, x + 50, top + 43, active ? 0xFF33333D : 0xFF202027);
+			if (active) ctx.fill(x, top + 41, x + 50, top + 43, CowClient.accent());
+			ctx.drawCenteredTextWithShadow(textRenderer, TABS[i], x + 25, top + 31, active ? 0xFFFFFFFF : 0xFF999999);
 		}
 		String tip = null;
 		if (tab.equals("Blocks")) {
@@ -213,8 +213,8 @@ public class ClickGui extends Screen {
 			return super.mouseClicked(click, doubled);
 		}
 		for (int i = 0; i < TABS.length; i++) {
-			int x = left + 4 + i * 63;
-			if (mx >= x && mx < x + 60 && my >= top + 27 && my < top + 43) {
+			int x = left + 4 + i * 52;
+			if (mx >= x && mx < x + 50 && my >= top + 27 && my < top + 43) {
 				tab = TABS[i];
 				scroll = 0;
 				clearAndInit();
@@ -232,7 +232,10 @@ public class ClickGui extends Screen {
 					open(null, id);
 					return true;
 				}
-				if (!CowClient.BLOCKS.remove(id)) CowClient.BLOCKS.add(id);
+				if (!CowClient.BLOCKS.remove(id)) {
+					CowClient.BLOCKS.add(id);
+					CowClient.get("BlockESP").on = true;
+				}
 				CowClient.save();
 				return true;
 			}
