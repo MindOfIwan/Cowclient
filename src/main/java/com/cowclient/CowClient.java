@@ -99,7 +99,7 @@ public class CowClient implements ClientModInitializer {
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
 		add("Breach", "Binds", "diamond_sword", "Every attack swaps to the configured hotbar slot, hits, and swaps back").number("Hotbar slot", 1, 1, 9).number("Swap back after (ms)", 300, 50, 1000);
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Swap back after (ms)", 150, 50, 600);
-		add("Lunge Swap", "Binds", "feather", "Use the configured spear slot, right-click it, then swap back").number("Spear slot", 1, 1, 9).number("Right-click delay (ms)", 50, 0, 500).number("Swap back after (ms)", 250, 50, 800);
+		add("Lunge Swap", "Binds", "feather", "Use the configured spear slot, attack, then swap back").number("Spear slot", 1, 1, 9).number("Hit delay (ms)", 50, 0, 500).number("Swap back after (ms)", 250, 50, 800);
 		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
@@ -195,18 +195,15 @@ public class CowClient implements ClientModInitializer {
 			boolean down = bindingPressed(m, 1, mc);
 			boolean down2 = bindingPressed(m, 2, mc);
 			boolean down3 = bindingPressed(m, 3, mc);
-			boolean quick = !m.name.equals("Zoom");
-			if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && quick) {
-				toggle(m);
-				if (m.name.equals("Lunge Swap") && m.on) lungeTrigger = true;
-			}
-			if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && quick) {
-				toggle(m);
-				if (m.name.equals("Lunge Swap") && m.on) lungeTrigger = true;
-			}
-			if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && quick) {
-				toggle(m);
-				if (m.name.equals("Lunge Swap") && m.on) lungeTrigger = true;
+			if (m.name.equals("Lunge Swap")) {
+				if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
+				if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
+				if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
+			} else {
+				boolean quick = !m.name.equals("Zoom");
+				if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && quick) toggle(m);
+				if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && quick) toggle(m);
+				if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && quick) toggle(m);
 			}
 			m.keyDown = down; m.key2Down = down2; m.key3Down = down3;
 		}
@@ -266,7 +263,7 @@ public class CowClient implements ClientModInitializer {
 			stunSlot = -1;
 		}
 
-		if (get("Lunge Swap").on && lungeAt == 0) {
+		if (false && get("Lunge Swap").on && lungeAt == 0) {
 			p.setSprinting(true);
 			p.jump();
 			lungeSlot = p.getInventory().getSelectedSlot();
@@ -282,8 +279,12 @@ public class CowClient implements ClientModInitializer {
 				lungeUseAt = System.currentTimeMillis();
 			}
 		}
-		if (lungeUseAt > 0 && System.currentTimeMillis() - lungeUseAt >= get("Lunge Swap").get("Right-click delay (ms)")) {
-			mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
+		if (lungeUseAt > 0 && System.currentTimeMillis() - lungeUseAt >= get("Lunge Swap").get("Hit delay (ms)")) {
+			if (mc.crosshairTarget instanceof EntityHitResult hit
+					&& hit.getEntity() instanceof LivingEntity living
+					&& mc.interactionManager != null) {
+				mc.interactionManager.attackEntity(p, living);
+			}
 			p.swingHand(Hand.MAIN_HAND);
 			lungeUseAt = 0;
 			lungeAt = System.currentTimeMillis();
