@@ -32,7 +32,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
 import org.lwjgl.glfw.GLFW;
-import net.minecraft.util.hit.BlockHitResult;
+
 public class CowClient implements ClientModInitializer {
 	public static final List<Module> MODULES = new ArrayList<>();
 	public static final Set<String> BLOCKS = new LinkedHashSet<>(List.of("minecraft:diamond_ore", "minecraft:deepslate_diamond_ore", "minecraft:ancient_debris"));
