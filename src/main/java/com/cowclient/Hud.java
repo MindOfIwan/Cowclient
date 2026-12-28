@@ -1,6 +1,7 @@
 package com.cowclient;
 
 import java.util.*;
+import com.cowclient.mixin.GameRendererAccessor;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -23,39 +24,64 @@ public class Hud {
 	public static Vec3d camPos = Vec3d.ZERO;
 	public static float camYaw, camPitch, fov = 70;
 
-	private record Found(BlockPos pos, java.util.function.IntSupplier color) { }
+	private record Found(BlockPos pos, java.util.function.IntSupplier color, boolean chest) { }
 	private static List<Found> storage = List.of(), blocks = List.of();
 	private static int timer;
 
-	static void clear() { storage = List.of(); blocks = List.of(); }
+	private static final Map<Long, List<Found>> cache = new HashMap<>();
+	private static final ArrayDeque<int[]> queue = new ArrayDeque<>();
+	private static int blockHash;
 
-	/** Rescans loaded chunks twice a second. */
+	static void clear() { storage = List.of(); blocks = List.of(); cache.clear(); queue.clear(); }
+
+	/** Block ESP scans a few chunks every tick, nearest first, so long range doesn't freeze the game. */
 	static void scan(MinecraftClient mc) {
-		if (++timer % 10 != 0) return;
-		List<Found> st = new ArrayList<>(), bl = new ArrayList<>();
-		boolean wantStorage = CowClient.on("StorageESP"), wantBlocks = CowClient.on("BlockESP") && !CowClient.BLOCKS.isEmpty();
-		if (wantStorage || wantBlocks) {
-			Module sm = CowClient.get("StorageESP"), bm = CowClient.get("BlockESP");
-			int sr = wantStorage ? sm.get("Range (chunks)") : 0, br = wantBlocks ? bm.get("Range (chunks)") : 0;
-			int radius = Math.max(sr, br);
-			int px = mc.player.getBlockX() >> 4, pz = mc.player.getBlockZ() >> 4;
-			List<int[]> chunks = new ArrayList<>();
-			for (int x = px - radius; x <= px + radius; x++) for (int z = pz - radius; z <= pz + radius; z++) chunks.add(new int[] { x, z });
-			chunks.sort(Comparator.comparingInt((int[] c) -> (c[0] - px) * (c[0] - px) + (c[1] - pz) * (c[1] - pz)));
-			for (int[] c : chunks) {
-				int cx = c[0], cz = c[1];
-				WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
-				if (chunk == null) continue;
-				if (wantStorage && Math.abs(cx - px) <= sr && Math.abs(cz - pz) <= sr) for (var e : chunk.getBlockEntities().entrySet()) {
-					String kind = storageKind(Registries.BLOCK.getId(e.getValue().getCachedState().getBlock()).getPath());
-					if (kind != null) st.add(new Found(e.getKey(), () -> sm.get(kind)));
-				}
-				if (wantBlocks && Math.abs(cx - px) <= br && Math.abs(cz - pz) <= br) scanBlocks(chunk, cx, cz, bl);
+		int px = mc.player.getBlockX() >> 4, pz = mc.player.getBlockZ() >> 4;
+		boolean wantBlocks = CowClient.on("BlockESP") && !CowClient.BLOCKS.isEmpty();
+		int br = CowClient.get("BlockESP").get("Reach (chunks)");
+		if (!wantBlocks || blockHash != CowClient.BLOCKS.hashCode() + System.identityHashCode(mc.world)) {
+			cache.clear(); queue.clear();
+			blockHash = CowClient.BLOCKS.hashCode() + System.identityHashCode(mc.world);
+		}
+		if (wantBlocks) {
+			if (queue.isEmpty()) {
+				List<int[]> all = new ArrayList<>();
+				for (int x = px - br; x <= px + br; x++) for (int z = pz - br; z <= pz + br; z++) all.add(new int[] { x, z });
+				all.sort(Comparator.comparingInt((int[] c) -> (c[0] - px) * (c[0] - px) + (c[1] - pz) * (c[1] - pz)));
+				queue.addAll(all);
+			}
+			for (int n = 0; n < 16 && !queue.isEmpty(); n++) {
+				int[] c = queue.poll();
+				long key = ((long) c[0] << 32) | (c[1] & 0xFFFFFFFFL);
+				WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(c[0], c[1]);
+				if (chunk == null) { cache.remove(key); continue; }
+				List<Found> found = new ArrayList<>();
+				scanBlocks(chunk, c[0], c[1], found);
+				cache.put(key, found);
 			}
 		}
+		if (++timer % 10 != 0) return;
+
 		Comparator<Found> near = Comparator.comparingDouble(f -> f.pos.getSquaredDistance(mc.player.getBlockPos()));
+		List<Found> st = new ArrayList<>(), bl = new ArrayList<>();
+		if (CowClient.on("StorageESP")) {
+			Module sm = CowClient.get("StorageESP");
+			int sr = sm.get("Reach (chunks)");
+			for (int cx = px - sr; cx <= px + sr; cx++) for (int cz = pz - sr; cz <= pz + sr; cz++) {
+				WorldChunk chunk = mc.world.getChunkManager().getWorldChunk(cx, cz);
+				if (chunk == null) continue;
+				for (var e : chunk.getBlockEntities().entrySet()) {
+					String id = Registries.BLOCK.getId(e.getValue().getCachedState().getBlock()).getPath();
+					String kind = storageKind(id);
+					// chests are a little smaller than a full block
+					if (kind != null) st.add(new Found(e.getKey(), () -> sm.get(kind), id.endsWith("chest")));
+				}
+			}
+		}
+		cache.keySet().removeIf(k -> Math.abs((int) (k >> 32) - px) > br || Math.abs((int) k.longValue() - pz) > br);
+		cache.values().forEach(bl::addAll);
 		st.sort(near); bl.sort(near);
-		storage = st.subList(0, Math.min(st.size(), 600));
+		storage = st.subList(0, Math.min(st.size(), 1000));
 		blocks = bl.subList(0, Math.min(bl.size(), CowClient.get("BlockESP").get("Max boxes")));
 	}
 
@@ -72,9 +98,9 @@ public class Hud {
 			for (int x = 0; x < 16; x++) for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) {
 				BlockState state = s.getBlockState(x, y, z);
 				// cap keeps very common blocks like stone from eating all your memory
-				if (out.size() >= 20000 || state.isAir() || !wanted(state)) continue;
+				if (out.size() >= 500 || state.isAir() || !wanted(state)) continue;
 				String id = Registries.BLOCK.getId(state.getBlock()).toString();
-				out.add(new Found(new BlockPos((cx << 4) + x, baseY + y, (cz << 4) + z), () -> CowClient.blockColor(id)));
+				out.add(new Found(new BlockPos((cx << 4) + x, baseY + y, (cz << 4) + z), () -> CowClient.blockColor(id), false));
 			}
 		}
 	}
@@ -94,7 +120,14 @@ public class Hud {
 		MinecraftClient mc = MinecraftClient.getInstance();
 		if (mc.player == null || mc.world == null || mc.options.hudHidden) return;
 
-		for (Found f : storage) if (CowClient.on("StorageESP")) box(ctx, f.pos, f.color.getAsInt());
+		fov = ((GameRendererAccessor) mc.gameRenderer).cowclient$getFov(mc.gameRenderer.getCamera(), tick, true);
+		for (Found f : storage) if (CowClient.on("StorageESP")) {
+			if (!f.chest) box(ctx, f.pos, f.color.getAsInt());
+			else {
+				Vec3d v = new Vec3d(f.pos.getX(), f.pos.getY(), f.pos.getZ());
+				box(ctx, v.add(0.0625, 0, 0.0625), v.add(0.9375, 0.875, 0.9375), f.color.getAsInt());
+			}
+		}
 		for (Found f : blocks) {
 			if (!CowClient.on("BlockESP")) break;
 			box(ctx, f.pos, f.color.getAsInt());
@@ -114,14 +147,15 @@ public class Hud {
 			if (CowClient.on("StorageESP") && (id.contains("chest_") || id.equals("hopper_minecart"))) box(ctx, min, max, CowClient.get("StorageESP").get("Chests"));
 
 			if (e instanceof PlayerEntity player && e != mc.player) {
-				if (CowClient.on("PlayerESP")) box(ctx, min, max, CowClient.get("PlayerESP").get("Color"));
-				if (CowClient.on("Tracers")) {
+				if (CowClient.on("PlayerESP")) box(ctx, min, max, CowClient.isFriend(player.getName().getString()) ? 0xFF40FF70 : CowClient.get("PlayerESP").get("Color"));
+				if (CowClient.on("Tracers") && !CowClient.isFriend(player.getName().getString())) {
 					double[] s = project(toCamera(p.add(0, h / 2, 0)));
 					if (s != null) line(ctx, ctx.getScaledWindowWidth() / 2.0, ctx.getScaledWindowHeight() / 2.0, s[0], s[1], CowClient.get("Tracers").get("Color"));
 				}
 				if (CowClient.on("Nametags")) {
 					Module tags = CowClient.get("Nametags");
 					String s = player.getName().getString();
+					if (CowClient.isFriend(s)) s = "[Friend] " + s;
 					if (tags.get("Health") == 1) s += "  " + (int) Math.ceil(player.getHealth() + player.getAbsorptionAmount()) + " HP";
 					label(ctx, p.add(0, h + 0.5, 0), s, tags.get("Held item") == 1 ? player.getMainHandStack() : ItemStack.EMPTY, tags.get("Text color"));
 				}
@@ -133,6 +167,7 @@ public class Hud {
 			}
 		}
 		overlay(ctx, mc);
+		PvpHud.render(ctx, mc);
 	}
 
 	private static void overlay(DrawContext ctx, MinecraftClient mc) {
@@ -187,7 +222,7 @@ public class Hud {
 	private static double[] project(double[] c) {
 		if (c[2] < 0.05) return null;
 		var window = MinecraftClient.getInstance().getWindow();
-		double w = window.getScaledWidth(), h = window.getScaledHeight();
+		double sf = window.getScaleFactor(), w = window.getFramebufferWidth() / sf, h = window.getFramebufferHeight() / sf;
 		double scale = h / 2 / Math.tan(Math.toRadians(fov) / 2);
 		return new double[] { w / 2 + c[0] / c[2] * scale, h / 2 - c[1] / c[2] * scale };
 	}
@@ -201,6 +236,20 @@ public class Hud {
 		double[][] c = new double[8][];
 		for (int i = 0; i < 8; i++)
 			c[i] = toCamera(new Vec3d((i & 1) == 0 ? a.x : b.x, (i & 2) == 0 ? a.y : b.y, (i & 4) == 0 ? a.z : b.z));
+		if (a.add(b).multiply(0.5).squaredDistanceTo(camPos) > 48 * 48) {
+			double x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+			for (double[] corner : c) {
+				double[] s = project(corner);
+				if (s == null) return;
+				x1 = Math.min(x1, s[0]); y1 = Math.min(y1, s[1]); x2 = Math.max(x2, s[0]); y2 = Math.max(y2, s[1]);
+			}
+			// never smaller than 4 pixels, so far things can still be seen
+			double gx = Math.max(0, 4 - (x2 - x1)) / 2, gy = Math.max(0, 4 - (y2 - y1)) / 2;
+			x1 -= gx; x2 += gx; y1 -= gy; y2 += gy;
+			line(ctx, x1, y1, x2, y1, color); line(ctx, x1, y2, x2, y2, color);
+			line(ctx, x1, y1, x1, y2, color); line(ctx, x2, y1, x2, y2, color);
+			return;
+		}
 		for (int i = 0; i < 8; i++) for (int bit = 1; bit <= 4; bit <<= 1) {
 			if ((i & bit) != 0) continue;
 			double[] p = c[i], q = c[i | bit];
@@ -220,12 +269,13 @@ public class Hud {
 	private static void line(DrawContext ctx, double x1, double y1, double x2, double y2, int color) {
 		int w = ctx.getScaledWindowWidth(), h = ctx.getScaledWindowHeight();
 		if ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 > w && x2 > w) || (y1 > h && y2 > h)) return;
-		int length = (int) Math.min(Math.round(Math.hypot(x2 - x1, y2 - y1)), 4000);
+		float length = (float) Math.min(Math.hypot(x2 - x1, y2 - y1), 4000);
 		var m = ctx.getMatrices();
 		m.pushMatrix();
 		m.translate((float) x1, (float) y1);
 		m.rotate((float) Math.atan2(y2 - y1, x2 - x1));
-		ctx.fill(0, 0, length, 1, color);
+		m.scale(length, 1f);
+		ctx.fill(0, 0, 1, 1, color);
 		m.popMatrix();
 	}
 

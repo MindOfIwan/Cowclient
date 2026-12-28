@@ -6,6 +6,9 @@ import java.util.*;
 import com.cowclient.mixin.ClientAccessor;
 import com.cowclient.mixin.LivingAccessor;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
+import net.minecraft.text.Text;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.registry.tag.ItemTags;
@@ -33,6 +36,18 @@ import org.lwjgl.glfw.GLFW;
 public class CowClient implements ClientModInitializer {
 	public static final List<Module> MODULES = new ArrayList<>();
 	public static final Set<String> BLOCKS = new LinkedHashSet<>(List.of("minecraft:diamond_ore", "minecraft:deepslate_diamond_ore", "minecraft:ancient_debris"));
+	public static final Set<String> FRIENDS = new LinkedHashSet<>();
+	public static long lastHit;
+	private static boolean middleWasDown;
+
+	public static boolean isFriend(String name) { return FRIENDS.stream().anyMatch(name::equalsIgnoreCase); }
+
+	public static void toggleFriend(String name) {
+		if (name.isBlank()) return;
+		if (!FRIENDS.removeIf(name::equalsIgnoreCase)) FRIENDS.add(name.trim());
+		save();
+	}
+
 	public static String fakeName = "CowUser";
 	private static long lastAttack;
 	private static boolean shiftWasDown, gaveNightVision;
@@ -43,10 +58,10 @@ public class CowClient implements ClientModInitializer {
 		add("PlayerESP", "ESP", "diamond_chestplate", "Boxes around players").color("Color", 0xFF4040);
 		add("ESP", "ESP", "zombie_head", "Boxes around mobs").color("Hostile", 0xFF9030).color("Passive", 0x50FF70);
 		add("ItemESP", "ESP", "diamond", "Shows dropped items").color("Color", 0x40E0FF).bool("Labels", true);
-		add("StorageESP", "ESP", "chest", "Chests, shulkers, barrels and more").number("Range (chunks)", 6, 1, 12)
+		add("StorageESP", "ESP", "chest", "Chests, shulkers, barrels and more").number("Reach (chunks)", 24, 1, 32)
 				.color("Chests", 0xFFAA00).color("Ender chests", 0xB050FF).color("Shulkers", 0xFF55CC).color("Barrels", 0xC08040)
 				.color("Furnaces", 0xAAAAAA).color("Hoppers etc.", 0x55DDFF).color("Other storage", 0x55FF88);
-		add("BlockESP", "ESP", "diamond_ore", "Blocks picked in the Blocks tab").number("Range (chunks)", 6, 1, 12).number("Max boxes", 400, 50, 1500).bool("Tracers", false);
+		add("BlockESP", "ESP", "diamond_ore", "Blocks picked in the Blocks tab").number("Reach (chunks)", 24, 1, 32).number("Max boxes", 800, 50, 2000).bool("Tracers", false);
 		add("Tracers", "ESP", "arrow", "Lines to players").color("Color", 0xFF4040);
 		add("Nametags", "Visuals", "name_tag", "Name, health and held item").bool("Health", true).bool("Held item", true).color("Text color", 0xFFFFFF);
 		add("NameProtect", "Visuals", "writable_book", "Hides your name on your screen");
@@ -65,6 +80,13 @@ public class CowClient implements ClientModInitializer {
 		add("NoMissDelay", "Optimize", "diamond_sword", "No pause after a missed swing");
 		add("NoJumpDelay", "Optimize", "rabbit_foot", "Jump again with no delay");
 		add("ShieldBreaker", "Optimize", "diamond_axe", "Swaps to an axe on blocking players");
+		add("MiddleClickFriend", "Combat", "cake", "Middle click a player to add or remove them");
+		add("TargetHUD", "Visuals", "netherite_sword", "Health and gear of who you're fighting");
+		add("Crosshair", "Visuals", "target", "Custom crosshair").number("Style", 1, 1, 3).color("Color", 0x50FF90);
+		add("Hitmarker", "Visuals", "arrow", "Flashes when you hit").color("Color", 0xFFFFFF);
+		add("Keystrokes", "Visuals", "lever", "Shows WASD and clicks");
+		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
+		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
 	}
@@ -116,10 +138,14 @@ public class CowClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		load();
+		ResourceManagerHelper.registerBuiltinResourcePack(Identifier.of("cowclient", "cowpvp"),
+				FabricLoader.getInstance().getModContainer("cowclient").orElseThrow(),
+				Text.literal("CowClient PvP textures"), ResourcePackActivationType.NORMAL);
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
 			// with weakness the hit may not break it, so leave the crystal alone
 			if (world.isClient() && on("CrystalOptimizer") && entity instanceof EndCrystalEntity
 					&& !player.hasStatusEffect(StatusEffects.WEAKNESS)) entity.discard();
+			if (world.isClient()) lastHit = System.currentTimeMillis();
 			return ActionResult.PASS;
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(CowClient::tick);
@@ -158,12 +184,17 @@ public class CowClient implements ClientModInitializer {
 
 		if (mc.currentScreen != null || on("Freecam")) return;
 
+		boolean middle = mc.options.pickItemKey.isPressed();
+		if (middle && !middleWasDown && on("MiddleClickFriend") && mc.crosshairTarget instanceof EntityHitResult look
+				&& look.getEntity() instanceof PlayerEntity other) toggleFriend(other.getName().getString());
+		middleWasDown = middle;
+
 		if (on("NoMissDelay")) ((ClientAccessor) mc).cowclient$setAttackCooldown(0);
 		if (on("NoJumpDelay")) ((LivingAccessor) p).cowclient$setJumpingCooldown(0);
 		if (on("FastCrystal") && p.getMainHandStack().isOf(Items.END_CRYSTAL)) ((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
 
 		if (on("ShieldBreaker") && mc.crosshairTarget instanceof EntityHitResult aim
-				&& aim.getEntity() instanceof PlayerEntity enemy && enemy.isBlocking()) {
+				&& aim.getEntity() instanceof PlayerEntity enemy && enemy.isBlocking() && !isFriend(enemy.getName().getString())) {
 			for (int i = 0; i < 9; i++) {
 				if (!p.getInventory().getStack(i).isIn(ItemTags.AXES)) continue;
 				p.getInventory().setSelectedSlot(i);
@@ -197,6 +228,7 @@ public class CowClient implements ClientModInitializer {
 
 		if (on("Triggerbot") && !p.isUsingItem() && mc.crosshairTarget instanceof EntityHitResult hit
 				&& hit.getEntity() instanceof LivingEntity target && target.isAlive()
+				&& !(target instanceof PlayerEntity && isFriend(target.getName().getString()))
 				&& (get("Triggerbot").get("Players only") == 0 || target instanceof PlayerEntity)
 				&& p.getAttackCooldownProgress(0.5f) >= get("Triggerbot").get("Charge needed %") / 100f
 				&& System.currentTimeMillis() - lastAttack >= get("Triggerbot").get("Extra delay (ms)")) {
@@ -217,6 +249,7 @@ public class CowClient implements ClientModInitializer {
 		}
 		BLOCK_COLORS.forEach((id, c) -> out.setProperty("color." + id, String.valueOf(c)));
 		out.setProperty("fakeName", fakeName);
+		out.setProperty("friends", String.join(",", FRIENDS));
 		out.setProperty("blocks", String.join(",", BLOCKS));
 		try (Writer w = Files.newBufferedWriter(file())) { out.store(w, "CowClient"); }
 		catch (IOException ignored) { }
@@ -240,6 +273,7 @@ public class CowClient implements ClientModInitializer {
 		for (String k : in.stringPropertyNames())
 			if (k.startsWith("color.")) BLOCK_COLORS.put(k.substring(6), number(in, k, -1));
 		fakeName = in.getProperty("fakeName", fakeName);
+		for (String f : in.getProperty("friends", "").split(",")) if (!f.isEmpty()) FRIENDS.add(f);
 		if (in.containsKey("blocks")) {
 			BLOCKS.clear();
 			for (String s : in.getProperty("blocks").split(",")) if (!s.isEmpty()) BLOCKS.add(s);

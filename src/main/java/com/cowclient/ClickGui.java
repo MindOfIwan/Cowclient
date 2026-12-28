@@ -16,9 +16,11 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 public class ClickGui extends Screen {
-	private static final String[] TABS = { "Combat", "ESP", "Visuals", "Player", "Optimize", "Blocks" };
+	private static final String[] TABS = { "Combat", "ESP", "Visuals", "Player", "Optimize", "Blocks", "Friends" };
+	private static final String[] ICONS = { "iron_sword", "ender_eye", "painting", "leather_boots", "end_crystal", "grass_block", "cake" };
 	private static final Identifier COW = Identifier.of("cowclient", "textures/cow.png");
-	private static final int W = 320, H = 232;
+	private static final int W = 400, H = 252, SIDE = 92;
+	private static String friendName = "";
 	private static String tab = "Combat", search = "";
 	private int left, top, scroll;
 
@@ -71,26 +73,8 @@ public class ClickGui extends Screen {
 	}
 
 	private void apply(Row row, double mx) {
-		row.click.accept((float) Math.max(0, Math.min(1, (mx - left - 8) / (W - 16))));
+		row.click.accept((float) Math.max(0, Math.min(1, (mx - left - SIDE - 8) / (W - SIDE - 18))));
 		CowClient.save();
-	}
-
-	private void renderSettings(DrawContext ctx) {
-		String title = editing != null ? editing.name : Registries.BLOCK.get(Identifier.of(editingBlock)).getName().getString();
-		ctx.drawText(textRenderer, "< Back", left + 10, top + 31, 0xFFAAAAAA, false);
-		ctx.drawCenteredTextWithShadow(textRenderer, title, left + W / 2, top + 31, CowClient.accent());
-		List<Row> rows = rows();
-		int visible = editing != null && editing.name.equals("NameProtect") ? 7 : 9;
-		for (int i = 0; i < visible && scroll + i < rows.size(); i++) {
-			Row r = rows.get(scroll + i);
-			int y = top + 48 + i * 19;
-			ctx.fill(left + 8, y, left + W - 8, y + 17, 0xFF202027);
-			if (r.fill >= 0) ctx.fill(left + 8, y + 15, left + 8 + (int) ((W - 16) * r.fill), y + 17, CowClient.accent());
-			ctx.drawText(textRenderer, r.label, left + 14, y + 4, 0xFFFFFFFF, false);
-			int right = left + W - 14;
-			if (r.swatch != 0) { ctx.fill(right - 12, y + 3, right, y + 14, r.swatch); right -= 18; }
-			ctx.drawText(textRenderer, r.value, right - textRenderer.getWidth(r.value), y + 4, 0xFFAAAAAA, false);
-		}
 	}
 
 	@Override
@@ -114,8 +98,9 @@ public class ClickGui extends Screen {
 	protected void init() {
 		left = (width - W) / 2;
 		top = (height - H) / 2;
-		if (!inSettings() && tab.equals("Blocks")) field(left + 8, top + 48, W - 16, search, "Search all blocks...", s -> { search = s; scroll = 0; });
-		if (editing != null && editing.name.equals("NameProtect")) field(left + 8, top + H - 26, W - 16, CowClient.fakeName, "Fake name", s -> { CowClient.fakeName = s; CowClient.save(); });
+		if (!inSettings() && tab.equals("Blocks")) field(left + SIDE + 6, top + 32, W - SIDE - 14, search, "Search all blocks...", t -> { search = t; scroll = 0; });
+		if (!inSettings() && tab.equals("Friends")) field(left + SIDE + 6, top + 32, W - SIDE - 14, friendName, "Type a name, press Enter", t -> friendName = t);
+		if (editing != null && editing.name.equals("NameProtect")) field(left + SIDE + 6, top + H - 24, W - SIDE - 14, CowClient.fakeName, "Fake name", t -> { CowClient.fakeName = t; CowClient.save(); });
 	}
 
 	private void field(int x, int y, int w, String value, String hint, java.util.function.Consumer<String> change) {
@@ -141,90 +126,153 @@ public class ClickGui extends Screen {
 
 	@Override
 	public void renderBackground(DrawContext ctx, int mx, int my, float delta) {
-		ctx.fill(0, 0, width, height, 0x80000000);
-		ctx.fill(left - 2, top - 2, left + W + 2, top + H + 2, CowClient.accent());
-		ctx.fill(left, top, left + W, top + H, 0xF0141418);
-		ctx.drawTexture(RenderPipelines.GUI_TEXTURED, COW, left, top, 0, 0, W, 24, W, 24);
-		ctx.fill(left + 6, top + 5, left + 72, top + 19, 0xE0141418);
-		ctx.drawText(textRenderer, "CowClient", left + 14, top + 8, CowClient.accent(), true);
+		ctx.fillGradient(0, 0, width, height, 0x90000000, 0xC0100818);
+		round(ctx, left - 1, top - 1, W + 2, H + 2, CowClient.accent());
+		round(ctx, left, top, W, H, 0xFA121217);
+		ctx.fill(left, top + 1, left + SIDE, top + H - 1, 0xFF191920);
+		ctx.drawTexture(RenderPipelines.GUI_TEXTURED, COW, left + 1, top + 1, 0, 0, SIDE - 1, 24, 320, 24);
+		round(ctx, left + 10, top + 6, 72, 15, 0xF0121217);
+		ctx.drawCenteredTextWithShadow(textRenderer, "CowClient", left + 46, top + 10, CowClient.accent());
 	}
+
+	private static void round(DrawContext ctx, int x, int y, int w, int h, int color) {
+		ctx.fill(x + 2, y, x + w - 2, y + 1, color);
+		ctx.fill(x + 1, y + 1, x + w - 1, y + 2, color);
+		ctx.fill(x, y + 2, x + w, y + h - 2, color);
+		ctx.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, color);
+		ctx.fill(x + 2, y + h - 1, x + w - 2, y + h, color);
+	}
+
+	private ItemStack item(String id) {
+		return new ItemStack(Registries.ITEM.get(Identifier.of("minecraft", id)));
+	}
+
+	/** Saved friends first, then players near you. */
+	private List<String> people() {
+		List<String> names = new ArrayList<>(CowClient.FRIENDS);
+		if (client.world != null) for (var p : client.world.getPlayers()) {
+			String n = p.getName().getString();
+			if (p != client.player && !CowClient.isFriend(n)) names.add(n);
+		}
+		return names;
+	}
+
+	private int cardX(int i) { return left + SIDE + 6 + (i % 2) * 151; }
+	private int cardY(int i) { return top + 30 + (i / 2) * 31; }
+	private int listTop() { return top + 54; }
 
 	@Override
 	public void render(DrawContext ctx, int mx, int my, float delta) {
+		for (int i = 0; i < TABS.length; i++) {
+			int y = top + 30 + i * 31;
+			boolean active = TABS[i].equals(tab);
+			boolean hover = mx >= left && mx < left + SIDE && my >= y && my < y + 28;
+			if (active || hover) round(ctx, left + 4, y, SIDE - 8, 28, active ? 0xFF2E2E3A : 0xFF23232C);
+			if (active) ctx.fill(left + 4, y + 5, left + 6, y + 23, CowClient.accent());
+			ctx.drawItem(item(ICONS[i]), left + 10, y + 6);
+			ctx.drawText(textRenderer, TABS[i], left + 31, y + 10, active ? 0xFFFFFFFF : 0xFF9999A5, false);
+		}
 		if (inSettings()) {
 			renderSettings(ctx);
 			super.render(ctx, mx, my, delta);
 			return;
 		}
-		for (int i = 0; i < TABS.length; i++) {
-			int x = left + 4 + i * 52;
-			boolean active = TABS[i].equals(tab);
-			ctx.fill(x, top + 27, x + 50, top + 43, active ? 0xFF33333D : 0xFF202027);
-			if (active) ctx.fill(x, top + 41, x + 50, top + 43, CowClient.accent());
-			ctx.drawCenteredTextWithShadow(textRenderer, TABS[i], x + 25, top + 31, active ? 0xFFFFFFFF : 0xFF999999);
-		}
+		ctx.drawText(textRenderer, tab, left + SIDE + 8, top + 11, 0xFFFFFFFF, true);
+		ctx.drawText(textRenderer, "Right click = settings", left + W - 120, top + 11, 0xFF666670, false);
 		String tip = null;
 		if (tab.equals("Blocks")) {
 			List<Block> list = matches();
-			for (int i = 0; i < 8 && scroll + i < list.size(); i++) {
+			for (int i = 0; i < 9 && scroll + i < list.size(); i++) {
 				Block b = list.get(scroll + i);
 				String id = Registries.BLOCK.getId(b).toString();
-				int y = top + 68 + i * 20;
+				int y = listTop() + i * 21;
 				boolean picked = CowClient.BLOCKS.contains(id);
-				ctx.fill(left + 8, y, left + W - 8, y + 18, picked ? 0xFF28402C : 0xFF202027);
-				ctx.drawItem(new ItemStack(b.asItem()), left + 11, y + 1);
-				ctx.drawText(textRenderer, b.getName(), left + 32, y + 5, 0xFFFFFFFF, false);
-				if (picked) ctx.fill(left + W - 24, y + 4, left + W - 14, y + 14, CowClient.blockColor(id));
+				round(ctx, left + SIDE + 6, y, W - SIDE - 14, 19, picked ? 0xFF28402C : 0xFF202029);
+				ctx.drawItem(new ItemStack(b.asItem()), left + SIDE + 10, y + 1);
+				ctx.drawText(textRenderer, b.getName(), left + SIDE + 32, y + 5, 0xFFFFFFFF, false);
+				if (picked) ctx.fill(left + W - 26, y + 4, left + W - 15, y + 15, CowClient.blockColor(id));
+			}
+		} else if (tab.equals("Friends")) {
+			List<String> list = people();
+			for (int i = 0; i < 9 && scroll + i < list.size(); i++) {
+				String n = list.get(scroll + i);
+				int y = listTop() + i * 21;
+				boolean friend = CowClient.isFriend(n);
+				round(ctx, left + SIDE + 6, y, W - SIDE - 14, 19, friend ? 0xFF28402C : 0xFF202029);
+				ctx.drawItem(item(friend ? "cake" : "player_head"), left + SIDE + 10, y + 1);
+				ctx.drawText(textRenderer, n, left + SIDE + 32, y + 5, 0xFFFFFFFF, false);
+				ctx.drawText(textRenderer, friend ? "remove" : "add", left + W - 50, y + 5, 0xFFAAAAB5, false);
 			}
 		} else {
 			List<Module> list = modules();
 			for (int i = 0; i < list.size(); i++) {
 				Module m = list.get(i);
-				int x = left + 8 + (i % 2) * 154, y = top + 48 + (i / 2) * 30;
-				boolean hover = mx >= x && mx < x + 150 && my >= y && my < y + 27;
-				ctx.fill(x, y, x + 150, y + 27, m.on ? 0xFF34343F : hover ? 0xFF2A2A32 : 0xFF202027);
-				ctx.fill(x, y, x + 3, y + 27, m.on ? CowClient.accent() : 0xFF44444C);
-				ctx.drawItem(m.icon(), x + 9, y + 5);
-				ctx.drawText(textRenderer, m.name, x + 31, y + 10, m.on ? 0xFFFFFFFF : 0xFFAAAAAA, true);
-				ctx.fill(x + 126, y + 9, x + 144, y + 18, m.on ? CowClient.accent() : 0xFF111114);
-				ctx.fill(x + (m.on ? 136 : 127), y + 10, x + (m.on ? 143 : 134), y + 17, 0xFFFFFFFF);
+				int x = cardX(i), y = cardY(i);
+				boolean hover = mx >= x && mx < x + 147 && my >= y && my < y + 28;
+				round(ctx, x, y, 147, 28, m.on ? 0xFF33333F : hover ? 0xFF282831 : 0xFF202029);
+				ctx.fill(x, y + 5, x + 2, y + 23, m.on ? CowClient.accent() : 0xFF44444C);
+				ctx.drawItem(m.icon(), x + 7, y + 6);
+				ctx.drawText(textRenderer, textRenderer.trimToWidth(m.name, 92), x + 27, y + 10, m.on ? 0xFFFFFFFF : 0xFF9999A5, true);
+				round(ctx, x + 123, y + 9, 19, 10, m.on ? CowClient.accent() : 0xFF0D0D11);
+				round(ctx, x + (m.on ? 133 : 124), y + 10, 8, 8, 0xFFFFFFFF);
 				if (hover) tip = m.info;
 			}
-			ctx.drawText(textRenderer, "Left click: on/off   Right click: settings", left + 8, top + H - 12, 0xFF777777, false);
 		}
 		super.render(ctx, mx, my, delta);
 		if (tip != null) ctx.drawTooltip(textRenderer, Text.literal(tip), mx, my);
 	}
 
+	private void renderSettings(DrawContext ctx) {
+		String title = editing != null ? editing.name : Registries.BLOCK.get(Identifier.of(editingBlock)).getName().getString();
+		ctx.drawText(textRenderer, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
+		ctx.drawCenteredTextWithShadow(textRenderer, title, left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
+		List<Row> rows = rows();
+		for (int i = 0; i < visible() && scroll + i < rows.size(); i++) {
+			Row r = rows.get(scroll + i);
+			int x = left + SIDE + 6, y = top + 30 + i * 21;
+			round(ctx, x, y, W - SIDE - 14, 19, 0xFF202029);
+			if (r.fill >= 0) ctx.fill(x + 2, y + 16, x + 2 + (int) ((W - SIDE - 18) * r.fill), y + 18, CowClient.accent());
+			ctx.drawText(textRenderer, r.label, x + 6, y + 5, 0xFFFFFFFF, false);
+			int right = left + W - 14;
+			if (r.swatch != 0) { ctx.fill(right - 12, y + 4, right, y + 15, r.swatch); right -= 18; }
+			ctx.drawText(textRenderer, r.value, right - textRenderer.getWidth(r.value), y + 5, 0xFFAAAAAA, false);
+		}
+	}
+
+	private int visible() { return editing != null && editing.name.equals("NameProtect") ? 8 : 10; }
+
 	@Override
 	public boolean mouseClicked(Click click, boolean doubled) {
 		double mx = click.x(), my = click.y();
+		for (int i = 0; i < TABS.length; i++) {
+			int y = top + 30 + i * 31;
+			if (mx >= left && mx < left + SIDE && my >= y && my < y + 28) {
+				tab = TABS[i];
+				open(null, null);
+				return true;
+			}
+		}
+		boolean inContent = mx >= left + SIDE + 6 && mx < left + W - 8;
 		if (inSettings()) {
-			if (mx >= left && mx < left + 60 && my >= top + 27 && my < top + 43) { open(null, null); return true; }
+			if (mx >= left + SIDE && mx < left + SIDE + 60 && my >= top && my < top + 28) { open(null, null); return true; }
 			List<Row> rows = rows();
-			int i = (int) Math.floor((my - top - 48) / 19);
-			int visible = editing != null && editing.name.equals("NameProtect") ? 7 : 9;
-			if (mx >= left + 8 && mx < left + W - 8 && i >= 0 && i < visible && scroll + i < rows.size()) {
+			int i = (int) Math.floor((my - top - 30) / 21);
+			if (inContent && i >= 0 && i < visible() && scroll + i < rows.size()) {
 				Row r = rows.get(scroll + i);
 				apply(r, mx);
 				if (r.slider) dragging = r;
 				return true;
 			}
-			return super.mouseClicked(click, doubled);
-		}
-		for (int i = 0; i < TABS.length; i++) {
-			int x = left + 4 + i * 52;
-			if (mx >= x && mx < x + 50 && my >= top + 27 && my < top + 43) {
-				tab = TABS[i];
-				scroll = 0;
-				clearAndInit();
-				return true;
-			}
-		}
-		if (tab.equals("Blocks")) {
-			List<Block> list = matches();
-			int row = (int) Math.floor((my - top - 68) / 20);
-			if (mx >= left + 8 && mx < left + W - 8 && row >= 0 && row < 8 && scroll + row < list.size()) {
+		} else if (tab.equals("Blocks") || tab.equals("Friends")) {
+			int row = (int) Math.floor((my - listTop()) / 21);
+			if (inContent && row >= 0 && row < 9) {
+				if (tab.equals("Friends")) {
+					List<String> list = people();
+					if (scroll + row < list.size()) CowClient.toggleFriend(list.get(scroll + row));
+					return true;
+				}
+				List<Block> list = matches();
+				if (scroll + row >= list.size()) return true;
 				String id = Registries.BLOCK.getId(list.get(scroll + row)).toString();
 				if (click.button() == 1) {
 					CowClient.BLOCKS.add(id);
@@ -242,8 +290,8 @@ public class ClickGui extends Screen {
 		} else {
 			List<Module> list = modules();
 			for (int i = 0; i < list.size(); i++) {
-				int x = left + 8 + (i % 2) * 154, y = top + 48 + (i / 2) * 30;
-				if (mx >= x && mx < x + 150 && my >= y && my < y + 27) {
+				int x = cardX(i), y = cardY(i);
+				if (mx >= x && mx < x + 147 && my >= y && my < y + 28) {
 					if (click.button() == 1) open(list.get(i), null);
 					else CowClient.toggle(list.get(i));
 					return true;
@@ -255,8 +303,10 @@ public class ClickGui extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double h, double v) {
-		if (inSettings()) scroll = Math.max(0, Math.min(scroll - (int) Math.signum(v), rows().size() - 7));
-		else if (tab.equals("Blocks")) scroll = Math.max(0, Math.min(scroll - (int) Math.signum(v) * 3, matches().size() - 8));
+		int step = (int) Math.signum(v);
+		int max = inSettings() ? rows().size() - visible() : tab.equals("Blocks") ? matches().size() - 9
+				: tab.equals("Friends") ? people().size() - 9 : 0;
+		scroll = Math.max(0, Math.min(scroll - step * (tab.equals("Blocks") && !inSettings() ? 3 : 1), max));
 		return true;
 	}
 
@@ -271,6 +321,12 @@ public class ClickGui extends Screen {
 			return true;
 		}
 		if (input.key() == GLFW.GLFW_KEY_RIGHT_SHIFT) { close(); return true; }
+		if (tab.equals("Friends") && !inSettings() && input.key() == GLFW.GLFW_KEY_ENTER && !friendName.isBlank()) {
+			if (!CowClient.isFriend(friendName.trim())) CowClient.toggleFriend(friendName.trim());
+			friendName = "";
+			clearAndInit();
+			return true;
+		}
 		return super.keyPressed(input);
 	}
 
