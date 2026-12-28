@@ -263,6 +263,20 @@ public class CowClient implements ClientModInitializer {
 			stunSlot = -1;
 		}
 
+		if (breachTrigger) {
+			breachTrigger = false;
+			breachSlot = p.getInventory().getSelectedSlot();
+			int breachSlotIndex = get("Breach").get("Hotbar slot") - 1;
+			if (breachSlotIndex >= 0 && breachSlotIndex < 9) {
+				p.getInventory().setSelectedSlot(breachSlotIndex);
+				if (mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living) {
+					mc.interactionManager.attackEntity(p, living);
+				}
+				p.swingHand(Hand.MAIN_HAND);
+				breachAt = System.currentTimeMillis();
+			}
+		}
+
 		if (lungeTrigger) {
 			lungeTrigger = false;
 			lungeSlot = p.getInventory().getSelectedSlot();
@@ -346,7 +360,15 @@ public class CowClient implements ClientModInitializer {
 			}
 		}
 
-		if (on("MinecartBoost") && mc.options.useKey.wasPressed()
+		Module minecartBoost = get("MinecartBoost");
+		if (!minecartBoost.on && mc.options.useKey.wasPressed()
+				&& (p.getMainHandStack().isOf(Items.BOW) || p.getOffHandStack().isOf(Items.BOW))) {
+			minecartBoost.on = true;
+			save();
+			minecartAt = -System.currentTimeMillis();
+		}
+
+		if (minecartBoost.on && mc.options.useKey.wasPressed()
 				&& (p.getMainHandStack().isOf(Items.BOW) || p.getOffHandStack().isOf(Items.BOW))) {
 			minecartAt = -System.currentTimeMillis();
 		}
@@ -393,6 +415,8 @@ public class CowClient implements ClientModInitializer {
 			}
 			minecartAt = 0;
 			minecartPos = null;
+			minecartBoost.on = false;
+			save();
 		}
 
 		if (on("AutoTool") && mc.options.attackKey.isPressed() && mc.crosshairTarget instanceof BlockHitResult hit
