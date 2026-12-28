@@ -1,5 +1,7 @@
 package com.cowclient;
 
+import net.minecraft.util.math.BlockPos;
+
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -54,7 +56,7 @@ public class CowClient implements ClientModInitializer {
 	private static long breachAt, stunAt, lungeAt, lungeUseAt, minecartAt;
 	private static int breachSlot = -1, stunSlot = -1, lungeSlot = -1, stunTarget = -1;
 	private static boolean shiftWasDown, gaveNightVision;
-	private static boolean lungeTrigger;
+	private static boolean lungeTrigger, breachTrigger;
 	private static double wheelDelta;
 
 	private static net.minecraft.util.math.BlockPos minecartPos;
@@ -90,7 +92,7 @@ public class CowClient implements ClientModInitializer {
 		add("ShieldBreaker", "Optimize", "diamond_axe", "Swaps to an axe on blocking players");
 		add("FastPlace", "Optimize", "cobblestone", "No delay placing blocks").number("Blocks per second", 20, 5, 40);
 		add("PearlCatch", "Optimize", "wind_charge", "Throws a wind charge right after your pearl lands").number("Delay (ms)", 150, 0, 500);
-		add("MinecartBoost", "Optimize", "minecart", "Automatically places TNT minecart and rail from your hotbar").number("Place delay (ms)", 100, 0, 500).number("Launch speed", 10, 1, 30);
+		add("MinecartBoost", "Optimize", "minecart", "When you shoot a bow, places rail and TNT minecart at the arrow landing spot").number("Place delay (ms)", 100, 0, 500);
 		add("MiddleClickFriend", "Combat", "cake", "Middle click a player to add or remove them");
 		add("TargetHUD", "Visuals", "netherite_sword", "Health and gear of who you're fighting");
 		add("Crosshair", "Visuals", "target", "Custom crosshair").number("Style", 1, 1, 3).color("Color", 0x50FF90);
@@ -99,7 +101,7 @@ public class CowClient implements ClientModInitializer {
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
 		add("Breach", "Binds", "diamond_sword", "Every attack swaps to the configured hotbar slot, hits, and swaps back").number("Hotbar slot", 1, 1, 9).number("Swap back after (ms)", 300, 50, 1000);
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Swap back after (ms)", 150, 50, 600);
-		add("Lunge Swap", "Binds", "feather", "Use the configured spear slot, attack, then swap back").number("Spear slot", 1, 1, 9).number("Hit delay (ms)", 50, 0, 500).number("Swap back after (ms)", 250, 50, 800);
+		add("Lunge Swap", "Binds", "feather", "Use the configured spear slot, attack, then swap back").number("Spear slot", 1, 1, 9).number("Swap back after (ms)", 250, 50, 800);
 		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
@@ -162,12 +164,6 @@ public class CowClient implements ClientModInitializer {
 					&& !player.hasStatusEffect(StatusEffects.WEAKNESS)) entity.discard();
 			if (world.isClient()) {
 				lastHit = System.currentTimeMillis();
-				if (on("Breach") && breachAt == 0) {
-					int slot = get("Breach").get("Hotbar slot") - 1;
-					breachSlot = player.getInventory().getSelectedSlot();
-					player.getInventory().setSelectedSlot(slot);
-					breachAt = System.currentTimeMillis();
-				}
 				if (on("Stun Slam") && player.fallDistance >= get("Stun Slam").get("Fall distance")
 						&& player.getMainHandStack().isIn(ItemTags.AXES) && stunAt == 0) {
 					for (int i = 0; i < 9; i++) if (player.getInventory().getStack(i).isOf(Items.MACE)) {
@@ -195,7 +191,11 @@ public class CowClient implements ClientModInitializer {
 			boolean down = bindingPressed(m, 1, mc);
 			boolean down2 = bindingPressed(m, 2, mc);
 			boolean down3 = bindingPressed(m, 3, mc);
-			if (m.name.equals("Lunge Swap")) {
+			if (m.name.equals("Breach")) {
+				if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && m.on) breachTrigger = true;
+				if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && m.on) breachTrigger = true;
+				if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && m.on) breachTrigger = true;
+			} else if (m.name.equals("Lunge Swap")) {
 				if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
 				if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
 				if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
@@ -263,31 +263,20 @@ public class CowClient implements ClientModInitializer {
 			stunSlot = -1;
 		}
 
-		if (false && get("Lunge Swap").on && lungeAt == 0) {
-			p.setSprinting(true);
-			p.jump();
-			lungeSlot = p.getInventory().getSelectedSlot();
-			lungeAt = System.currentTimeMillis();
-			get("Lunge Swap").on = false;
-		}
 		if (lungeTrigger) {
 			lungeTrigger = false;
 			lungeSlot = p.getInventory().getSelectedSlot();
 			int spearSlot = get("Lunge Swap").get("Spear slot") - 1;
 			if (spearSlot >= 0 && spearSlot < 9) {
 				p.getInventory().setSelectedSlot(spearSlot);
-				lungeUseAt = System.currentTimeMillis();
+				if (mc.crosshairTarget instanceof EntityHitResult hit
+						&& hit.getEntity() instanceof LivingEntity living
+						&& mc.interactionManager != null) {
+					mc.interactionManager.attackEntity(p, living);
+				}
+				p.swingHand(Hand.MAIN_HAND);
+				lungeAt = System.currentTimeMillis();
 			}
-		}
-		if (lungeUseAt > 0 && System.currentTimeMillis() - lungeUseAt >= get("Lunge Swap").get("Hit delay (ms)")) {
-			if (mc.crosshairTarget instanceof EntityHitResult hit
-					&& hit.getEntity() instanceof LivingEntity living
-					&& mc.interactionManager != null) {
-				mc.interactionManager.attackEntity(p, living);
-			}
-			p.swingHand(Hand.MAIN_HAND);
-			lungeUseAt = 0;
-			lungeAt = System.currentTimeMillis();
 		}
 		if (lungeAt > 0 && System.currentTimeMillis() - lungeAt >= get("Lunge Swap").get("Swap back after (ms)")) {
 			if (lungeSlot >= 0) p.getInventory().setSelectedSlot(lungeSlot);
@@ -357,27 +346,53 @@ public class CowClient implements ClientModInitializer {
 			}
 		}
 
-		if (on("MinecartBoost") && mc.crosshairTarget instanceof BlockHitResult hit
-				&& hit.getType() == HitResult.Type.BLOCK) {
-			if (minecartAt == 0) {
-				minecartPos = hit.getBlockPos();
-				for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.RAIL)) {
-					p.getInventory().setSelectedSlot(i);
-					mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, hit);
-					minecartAt = System.currentTimeMillis();
-					break;
+		if (on("MinecartBoost") && mc.options.useKey.wasPressed()
+				&& (p.getMainHandStack().isOf(Items.BOW) || p.getOffHandStack().isOf(Items.BOW))) {
+			minecartAt = -System.currentTimeMillis();
+		}
+
+		if (on("MinecartBoost") && minecartAt < 0) {
+			long age = System.currentTimeMillis() + minecartAt;
+			if (age < 1000) {
+				var arrows = mc.world.getEntitiesByClass(net.minecraft.entity.projectile.ArrowEntity.class,
+						p.getBoundingBox().expand(128), arrow -> arrow.getOwner() == p);
+				if (!arrows.isEmpty()) {
+					var arrow = arrows.get(0);
+					var pos = arrow.getEntityPos();
+					var vel = arrow.getVelocity();
+					for (int i = 0; i < 300; i++) {
+						pos = pos.add(vel);
+						vel = vel.multiply(0.99).add(0, -0.05, 0);
+						BlockPos ground = BlockPos.ofFloored(pos).down();
+						if (!mc.world.getBlockState(ground).isAir()) {
+							minecartPos = ground.up();
+							for (int slot = 0; slot < 9; slot++) if (p.getInventory().getStack(slot).isOf(Items.RAIL)) {
+								p.getInventory().setSelectedSlot(slot);
+								var hit = new BlockHitResult(ground.toCenterPos(), net.minecraft.util.math.Direction.UP, ground, false);
+								mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, hit);
+								break;
+							}
+							minecartAt = System.currentTimeMillis();
+							break;
+						}
+					}
 				}
-			} else if (System.currentTimeMillis() - minecartAt >= get("MinecartBoost").get("Place delay (ms)")) {
-				for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.TNT_MINECART)) {
-					p.getInventory().setSelectedSlot(i);
-					mc.interactionManager.interactBlock(p, Hand.MAIN_HAND,
-							new BlockHitResult(minecartPos.toCenterPos(), net.minecraft.util.math.Direction.UP,
-									minecartPos, false));
-					break;
-				}
+			} else {
 				minecartAt = 0;
-				minecartPos = null;
 			}
+		}
+
+		if (on("MinecartBoost") && minecartAt > 0
+				&& System.currentTimeMillis() - minecartAt >= get("MinecartBoost").get("Place delay (ms)")
+				&& minecartPos != null) {
+			for (int slot = 0; slot < 9; slot++) if (p.getInventory().getStack(slot).isOf(Items.TNT_MINECART)) {
+				p.getInventory().setSelectedSlot(slot);
+				var hit = new BlockHitResult(minecartPos.toCenterPos(), net.minecraft.util.math.Direction.UP, minecartPos.down(), false);
+				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, hit);
+				break;
+			}
+			minecartAt = 0;
+			minecartPos = null;
 		}
 
 		if (on("AutoTool") && mc.options.attackKey.isPressed() && mc.crosshairTarget instanceof BlockHitResult hit
