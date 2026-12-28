@@ -29,7 +29,6 @@ public class ClickGui extends Screen {
 	private String editingBlock;
 	private Module.Setting expanded;
 	private boolean binding;
-	private int bindingSlot;
 	private Row dragging;
 
 	private record Row(String label, String value, float fill, int swatch, java.util.function.Consumer<Float> click, boolean slider) { }
@@ -48,12 +47,8 @@ public class ClickGui extends Screen {
 			rows.add(new Row("Use the block's own color", "", -1, 0, f -> CowClient.BLOCK_COLORS.remove(editingBlock), false));
 			return rows;
 		}
-		String key1 = CowClient.bindingName(editing.key);
-		String key2 = CowClient.bindingName(editing.key2);
-		String key3 = CowClient.bindingName(editing.key3);
-		rows.add(new Row(editing.name.equals("Zoom") ? "Hold key 1" : "Toggle key 1", binding && bindingSlot == 1 ? "press key, mouse side, or wheel" : key1, -1, 0, f -> { binding = true; bindingSlot = 1; }, false));
-		rows.add(new Row("Toggle key 2", binding && bindingSlot == 2 ? "press key, mouse side, or wheel" : key2, -1, 0, f -> { binding = true; bindingSlot = 2; }, false));
-		rows.add(new Row("Toggle key 3", binding && bindingSlot == 3 ? "press key, mouse side, or wheel" : key3, -1, 0, f -> { binding = true; bindingSlot = 3; }, false));
+		String key = editing.key < 0 ? "none" : InputUtil.Type.KEYSYM.createFromCode(editing.key).getLocalizedText().getString();
+		rows.add(new Row(editing.name.equals("Zoom") ? "Hold key" : "Toggle key", binding ? "press a key (Del = none)" : key, -1, 0, f -> binding = true, false));
 		for (Module.Setting s : editing.settings) {
 			switch (s.type) {
 				case BOOL -> rows.add(new Row(s.name, s.value == 1 ? "ON" : "OFF", -1, 0, f -> s.value = 1 - s.value, false));
@@ -210,8 +205,8 @@ public class ClickGui extends Screen {
 			}
 		} else {
 			List<Module> list = modules();
-			for (int i = 0; i < 12 && scroll + i < list.size(); i++) {
-				Module m = list.get(scroll + i);
+			for (int i = 0; i < list.size(); i++) {
+				Module m = list.get(i);
 				int x = cardX(i), y = cardY(i);
 				boolean hover = mx >= x && mx < x + 147 && my >= y && my < y + 28;
 				round(ctx, x, y, 147, 28, m.on ? 0xFF33333F : hover ? 0xFF282831 : 0xFF202029);
@@ -272,15 +267,6 @@ public class ClickGui extends Screen {
 	@Override
 	public boolean mouseClicked(Click click, boolean doubled) {
 		double mx = click.x(), my = click.y();
-		if (binding && click.button() >= 2) {
-			int value = 1000 + click.button();
-			if (bindingSlot == 1) editing.key = value;
-			else if (bindingSlot == 2) editing.key2 = value;
-			else editing.key3 = value;
-			binding = false;
-			CowClient.save();
-			return true;
-		}
 		for (int i = 0; i < TABS.length; i++) {
 			int y = top + 30 + i * 31;
 			if (mx >= left && mx < left + SIDE && my >= y && my < y + 28) {
@@ -336,13 +322,12 @@ public class ClickGui extends Screen {
 			}
 		} else {
 			List<Module> list = modules();
-			for (int i = 0; i < 12 && scroll + i < list.size(); i++) {
+			for (int i = 0; i < list.size(); i++) {
 				int x = cardX(i), y = cardY(i);
 				if (mx >= x && mx < x + 147 && my >= y && my < y + 28) {
-					Module module = list.get(scroll + i);
-					if (module.name.equals("HUD Editor")) { client.setScreen(new HudEditorScreen()); return true; }
-					if (click.button() == 1) open(module, null);
-					else CowClient.toggle(module);
+					if (list.get(i).name.equals("HUD Editor")) { client.setScreen(new HudEditorScreen()); return true; }
+					if (click.button() == 1) open(list.get(i), null);
+					else CowClient.toggle(list.get(i));
 					return true;
 				}
 			}
@@ -355,17 +340,8 @@ public class ClickGui extends Screen {
 		int step = (int) Math.signum(v);
 		int max = inSettings() && editing != null && editing.mobPicker ? mobTypes().size() - visible()
 				: inSettings() ? rows().size() - visible() : tab.equals("Blocks") ? matches().size() - 9
-				: tab.equals("Friends") ? people().size() - 9 : modules().size() - 12;
+				: tab.equals("Friends") ? people().size() - 9 : 0;
 		scroll = Math.max(0, Math.min(scroll - step * (tab.equals("Blocks") && !inSettings() ? 3 : 1), max));
-		if (binding && v != 0) {
-			int value = v > 0 ? 2000 : 2001;
-			if (bindingSlot == 1) editing.key = value;
-			else if (bindingSlot == 2) editing.key2 = value;
-			else editing.key3 = value;
-			binding = false;
-			CowClient.save();
-			return true;
-		}
 		return true;
 	}
 
@@ -373,13 +349,8 @@ public class ClickGui extends Screen {
 	public boolean keyPressed(KeyInput input) {
 		if (binding) {
 			int k = input.key();
-			int value = k == GLFW.GLFW_KEY_DELETE || k == GLFW.GLFW_KEY_ESCAPE || k == GLFW.GLFW_KEY_RIGHT_SHIFT ? -1 : k;
-			if (bindingSlot == 1) editing.key = value;
-			else if (bindingSlot == 2) editing.key2 = value;
-			else editing.key3 = value;
-			if (bindingSlot == 1) editing.keyDown = true;
-			else if (bindingSlot == 2) editing.key2Down = true;
-			else editing.key3Down = true;
+			editing.key = k == GLFW.GLFW_KEY_DELETE || k == GLFW.GLFW_KEY_ESCAPE || k == GLFW.GLFW_KEY_RIGHT_SHIFT ? -1 : k;
+			editing.keyDown = true;
 			binding = false;
 			CowClient.save();
 			return true;

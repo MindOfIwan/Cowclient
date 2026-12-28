@@ -1,7 +1,5 @@
 package com.cowclient;
 
-import net.minecraft.util.math.BlockPos;
-
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -10,29 +8,41 @@ import com.cowclient.mixin.LivingAccessor;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
-import net.minecraft.text.Text;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
-import net.minecraft.entity.decoration.EndCrystalEntity;
-import net.minecraft.registry.tag.ItemTags;
-import net.minecraft.util.ActionResult;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.util.InputUtil;
-import net.minecraft.registry.Registries;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.ItemEnchantmentsComponent;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.EnchantmentHelper;
+import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import org.lwjgl.glfw.GLFW;
 
 public class CowClient implements ClientModInitializer {
@@ -52,14 +62,24 @@ public class CowClient implements ClientModInitializer {
 
 	public static String fakeName = "CowUser";
 	private static long lastAttack, lastTotemCheck, lastPlace, pearlLanded;
-	private static net.minecraft.entity.projectile.thrown.EnderPearlEntity pearlFlying;
-	private static long breachAt, stunAt, lungeAt, lungeUseAt, minecartAt;
-	private static int breachSlot = -1, stunSlot = -1, lungeSlot = -1, stunTarget = -1;
+	private static EnderPearlEntity pearlFlying;
 	private static boolean shiftWasDown, gaveNightVision;
-	private static boolean lungeTrigger, breachTrigger;
 	private static double wheelDelta;
 
-	private static net.minecraft.util.math.BlockPos minecartPos;
+	// Stun Slam: fall onto an enemy while holding an axe, then swap to a mace for the finishing hit
+	private static long stunAt;
+	private static int stunSlot = -1, stunTarget = -1;
+
+	// Breach Swap / Lunge Swap: swap in on key press, attack, swap back
+	private static long breachAt, lungeAt;
+	private static int breachSlot = -1, lungeSlot = -1;
+	private static boolean breachTrigger, lungeTrigger;
+
+	// Cart Macro: hold its key to arm (so it can't fire by accident), then use (right click)
+	// while aiming to place a rail, then a TNT minecart on top of it
+	private static long cartHoldStart = -1, cartAt;
+	private static int cartStage, cartReturnSlot = -1;
+	private static BlockPos cartRailPos;
 
 	static {
 		add("Triggerbot", "Combat", "iron_sword", "Attacks what your crosshair is on").bool("Players only", false).number("Extra delay (ms)", 0, 0, 1000).number("Charge needed %", 100, 50, 100);
@@ -92,20 +112,21 @@ public class CowClient implements ClientModInitializer {
 		add("ShieldBreaker", "Optimize", "diamond_axe", "Swaps to an axe on blocking players");
 		add("FastPlace", "Optimize", "cobblestone", "No delay placing blocks").number("Blocks per second", 20, 5, 40);
 		add("PearlCatch", "Optimize", "wind_charge", "Throws a wind charge right after your pearl lands").number("Delay (ms)", 150, 0, 500);
-		add("MinecartBoost", "Optimize", "minecart", "When you shoot a bow, places rail and TNT minecart at the arrow landing spot").number("Place delay (ms)", 100, 0, 500);
+		add("Cart Macro", "Optimize", "tnt_minecart", "Hold its key to arm, then use (right click) while aiming: places a rail, then a TNT minecart on top")
+				.number("Place delay (ms)", 150, 0, 600).number("Arm hold (ms)", 300, 0, 1000);
 		add("MiddleClickFriend", "Combat", "cake", "Middle click a player to add or remove them");
 		add("TargetHUD", "Visuals", "netherite_sword", "Health and gear of who you're fighting");
 		add("Crosshair", "Visuals", "target", "Custom crosshair").number("Style", 1, 1, 3).color("Color", 0x50FF90);
 		add("Hitmarker", "Visuals", "arrow", "Flashes when you hit").color("Color", 0xFFFFFF);
 		add("Keystrokes", "Visuals", "lever", "Shows WASD and clicks");
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
-		add("Breach", "Binds", "diamond_sword", "Every attack swaps to the configured hotbar slot, hits, and swaps back").number("Hotbar slot", 1, 1, 9).number("Swap back after (ms)", 300, 50, 1000);
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Swap back after (ms)", 150, 50, 600);
-		add("Lunge Swap", "Binds", "feather", "Use the configured spear slot, attack, then swap back").number("Spear slot", 1, 1, 9).number("Swap back after (ms)", 250, 50, 800);
+		add("Breach Swap", "Binds", "mace", "Press its key: swaps to a Breach-enchanted mace, attacks, swaps back").number("Swap back after (ms)", 300, 50, 1000);
+		add("Lunge Swap", "Binds", "trident", "Press its key: swaps to a Lunge-enchanted spear, attacks, swaps back").number("Swap back after (ms)", 250, 50, 800);
 		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
-		get("ESP").mobs.addAll(java.util.List.of("zombie", "skeleton", "creeper", "spider", "enderman", "cow", "pig", "sheep", "chicken", "villager"));
+		get("ESP").mobs.addAll(List.of("zombie", "skeleton", "creeper", "spider", "enderman", "cow", "pig", "sheep", "chicken", "villager"));
 	}
 
 	private static Module add(String n, String t, String i, String d) {
@@ -191,22 +212,23 @@ public class CowClient implements ClientModInitializer {
 			boolean down = bindingPressed(m, 1, mc);
 			boolean down2 = bindingPressed(m, 2, mc);
 			boolean down3 = bindingPressed(m, 3, mc);
-			if (m.name.equals("Breach")) {
-				if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && m.on) breachTrigger = true;
-				if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && m.on) breachTrigger = true;
-				if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && m.on) breachTrigger = true;
+			boolean ready = mc.currentScreen == null && mc.player != null;
+			if (m.name.equals("Breach Swap")) {
+				if (ready && ((down && !m.keyDown) || (down2 && !m.key2Down) || (down3 && !m.key3Down))) breachTrigger = true;
 			} else if (m.name.equals("Lunge Swap")) {
-				if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
-				if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
-				if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && m.on) lungeTrigger = true;
-			} else {
+				if (ready && ((down && !m.keyDown) || (down2 && !m.key2Down) || (down3 && !m.key3Down))) lungeTrigger = true;
+			} else if (!m.name.equals("Cart Macro")) {
+				// Cart Macro arms by holding its key for a moment instead of a quick toggle; see cartArmTick
 				boolean quick = !m.name.equals("Zoom");
-				if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && quick) toggle(m);
-				if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && quick) toggle(m);
-				if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && quick) toggle(m);
+				if (ready && quick) {
+					if (down && !m.keyDown) toggle(m);
+					if (down2 && !m.key2Down) toggle(m);
+					if (down3 && !m.key3Down) toggle(m);
+				}
 			}
 			m.keyDown = down; m.key2Down = down2; m.key3Down = down3;
 		}
+		cartArmTick(mc);
 
 		if (mc.player == null || mc.world == null || mc.interactionManager == null) {
 			if (on("Freecam")) { get("Freecam").on = false; Freecam.set(false); }
@@ -218,8 +240,7 @@ public class CowClient implements ClientModInitializer {
 		Freecam.tick();
 		Hud.scan(mc);
 		if (on("PearlCatch")) {
-			var found = mc.world.getEntitiesByClass(net.minecraft.entity.projectile.thrown.EnderPearlEntity.class,
-					p.getBoundingBox().expand(64), e -> e.getOwner() == p);
+			var found = mc.world.getEntitiesByClass(EnderPearlEntity.class, p.getBoundingBox().expand(64), e -> e.getOwner() == p);
 			if (!found.isEmpty()) pearlFlying = found.get(0);
 			else if (pearlFlying != null) { pearlLanded = System.currentTimeMillis(); pearlFlying = null; }
 		}
@@ -243,15 +264,9 @@ public class CowClient implements ClientModInitializer {
 		if (on("NoJumpDelay")) ((LivingAccessor) p).cowclient$setJumpingCooldown(0);
 		if (on("FastCrystal") && p.getMainHandStack().isOf(Items.END_CRYSTAL)) ((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
 
-		if (breachAt > 0 && System.currentTimeMillis() - breachAt >= get("Breach").get("Swap back after (ms)")) {
-			if (breachSlot >= 0) p.getInventory().setSelectedSlot(breachSlot);
-			breachAt = 0;
-			breachSlot = -1;
-		}
-
 		if (stunTarget >= 0) {
 			var target = mc.world.getEntityById(stunTarget);
-			if (target instanceof LivingEntity living && mc.interactionManager != null) {
+			if (target instanceof LivingEntity living) {
 				mc.interactionManager.attackEntity(p, living);
 				p.swingHand(Hand.MAIN_HAND);
 			}
@@ -265,29 +280,32 @@ public class CowClient implements ClientModInitializer {
 
 		if (breachTrigger) {
 			breachTrigger = false;
-			breachSlot = p.getInventory().getSelectedSlot();
-			int breachSlotIndex = get("Breach").get("Hotbar slot") - 1;
-			if (breachSlotIndex >= 0 && breachSlotIndex < 9) {
-				p.getInventory().setSelectedSlot(breachSlotIndex);
-				if (mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living) {
+			int found = -1;
+			for (int i = 0; i < 9; i++) if (hasEnchant(p.getInventory().getStack(i), Enchantments.BREACH)) { found = i; break; }
+			if (found >= 0) {
+				breachSlot = p.getInventory().getSelectedSlot();
+				p.getInventory().setSelectedSlot(found);
+				if (mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living)
 					mc.interactionManager.attackEntity(p, living);
-				}
 				p.swingHand(Hand.MAIN_HAND);
 				breachAt = System.currentTimeMillis();
 			}
 		}
+		if (breachAt > 0 && System.currentTimeMillis() - breachAt >= get("Breach Swap").get("Swap back after (ms)")) {
+			if (breachSlot >= 0) p.getInventory().setSelectedSlot(breachSlot);
+			breachAt = 0;
+			breachSlot = -1;
+		}
 
 		if (lungeTrigger) {
 			lungeTrigger = false;
-			lungeSlot = p.getInventory().getSelectedSlot();
-			int spearSlot = get("Lunge Swap").get("Spear slot") - 1;
-			if (spearSlot >= 0 && spearSlot < 9) {
-				p.getInventory().setSelectedSlot(spearSlot);
-				if (mc.crosshairTarget instanceof EntityHitResult hit
-						&& hit.getEntity() instanceof LivingEntity living
-						&& mc.interactionManager != null) {
+			int found = -1;
+			for (int i = 0; i < 9; i++) if (hasEnchantContaining(p.getInventory().getStack(i), "lunge")) { found = i; break; }
+			if (found >= 0) {
+				lungeSlot = p.getInventory().getSelectedSlot();
+				p.getInventory().setSelectedSlot(found);
+				if (mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living)
 					mc.interactionManager.attackEntity(p, living);
-				}
 				p.swingHand(Hand.MAIN_HAND);
 				lungeAt = System.currentTimeMillis();
 			}
@@ -296,26 +314,6 @@ public class CowClient implements ClientModInitializer {
 			if (lungeSlot >= 0) p.getInventory().setSelectedSlot(lungeSlot);
 			lungeAt = 0;
 			lungeSlot = -1;
-		}
-
-		if (breachAt > 0 && System.currentTimeMillis() - breachAt >= get("Breach").get("Swap back after (ms)")) {
-			if (breachSlot >= 0) p.getInventory().setSelectedSlot(breachSlot);
-			breachAt = 0;
-			breachSlot = -1;
-		}
-
-		if (stunTarget >= 0) {
-			var target = mc.world.getEntityById(stunTarget);
-			if (target instanceof LivingEntity living && mc.interactionManager != null) {
-				mc.interactionManager.attackEntity(p, living);
-				p.swingHand(Hand.MAIN_HAND);
-			}
-			stunTarget = -1;
-		}
-		if (stunAt > 0 && System.currentTimeMillis() - stunAt >= get("Stun Slam").get("Swap back after (ms)")) {
-			if (stunSlot >= 0) p.getInventory().setSelectedSlot(stunSlot);
-			stunAt = 0;
-			stunSlot = -1;
 		}
 
 		if (on("PearlCatch") && pearlFlying != null && !mc.player.getActiveItem().isOf(Items.WIND_CHARGE)
@@ -360,64 +358,7 @@ public class CowClient implements ClientModInitializer {
 			}
 		}
 
-		Module minecartBoost = get("MinecartBoost");
-		if (!minecartBoost.on && mc.options.useKey.wasPressed()
-				&& (p.getMainHandStack().isOf(Items.BOW) || p.getOffHandStack().isOf(Items.BOW))) {
-			minecartBoost.on = true;
-			save();
-			minecartAt = -System.currentTimeMillis();
-		}
-
-		if (minecartBoost.on && mc.options.useKey.wasPressed()
-				&& (p.getMainHandStack().isOf(Items.BOW) || p.getOffHandStack().isOf(Items.BOW))) {
-			minecartAt = -System.currentTimeMillis();
-		}
-
-		if (on("MinecartBoost") && minecartAt < 0) {
-			long age = System.currentTimeMillis() + minecartAt;
-			if (age < 1000) {
-				var arrows = mc.world.getEntitiesByClass(net.minecraft.entity.projectile.ArrowEntity.class,
-						p.getBoundingBox().expand(128), arrow -> arrow.getOwner() == p);
-				if (!arrows.isEmpty()) {
-					var arrow = arrows.get(0);
-					var pos = arrow.getEntityPos();
-					var vel = arrow.getVelocity();
-					for (int i = 0; i < 300; i++) {
-						pos = pos.add(vel);
-						vel = vel.multiply(0.99).add(0, -0.05, 0);
-						BlockPos ground = BlockPos.ofFloored(pos).down();
-						if (!mc.world.getBlockState(ground).isAir()) {
-							minecartPos = ground.up();
-							for (int slot = 0; slot < 9; slot++) if (p.getInventory().getStack(slot).isOf(Items.RAIL)) {
-								p.getInventory().setSelectedSlot(slot);
-								var hit = new BlockHitResult(ground.toCenterPos(), net.minecraft.util.math.Direction.UP, ground, false);
-								mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, hit);
-								break;
-							}
-							minecartAt = System.currentTimeMillis();
-							break;
-						}
-					}
-				}
-			} else {
-				minecartAt = 0;
-			}
-		}
-
-		if (on("MinecartBoost") && minecartAt > 0
-				&& System.currentTimeMillis() - minecartAt >= get("MinecartBoost").get("Place delay (ms)")
-				&& minecartPos != null) {
-			for (int slot = 0; slot < 9; slot++) if (p.getInventory().getStack(slot).isOf(Items.TNT_MINECART)) {
-				p.getInventory().setSelectedSlot(slot);
-				var hit = new BlockHitResult(minecartPos.toCenterPos(), net.minecraft.util.math.Direction.UP, minecartPos.down(), false);
-				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, hit);
-				break;
-			}
-			minecartAt = 0;
-			minecartPos = null;
-			minecartBoost.on = false;
-			save();
-		}
+		cartMacroTick(mc, p);
 
 		if (on("AutoTool") && mc.options.attackKey.isPressed() && mc.crosshairTarget instanceof BlockHitResult hit
 				&& hit.getType() == HitResult.Type.BLOCK) {
@@ -443,6 +384,67 @@ public class CowClient implements ClientModInitializer {
 		}
 
 		wheelDelta = 0;
+	}
+
+	// --- Cart Macro: hold its key for a moment to arm (so it can't fire by accident), then use (right click)
+	// while aiming at a surface to place a rail, then a TNT minecart on top of it ---
+
+	private static void cartArmTick(MinecraftClient mc) {
+		Module m = get("Cart Macro");
+		boolean held = bindingPressed(m, 1, mc) || bindingPressed(m, 2, mc) || bindingPressed(m, 3, mc);
+		if (!held) { cartHoldStart = -1; return; }
+		if (cartHoldStart < 0) cartHoldStart = System.currentTimeMillis();
+		if (!m.on && System.currentTimeMillis() - cartHoldStart >= m.get("Arm hold (ms)")) {
+			m.on = true;
+			cartStage = 0;
+		}
+		if (m.on && !held) m.on = false; // releasing the key disarms it again
+	}
+
+	private static void cartMacroTick(MinecraftClient mc, PlayerEntity p) {
+		if (!get("Cart Macro").on) { cartStage = 0; return; }
+
+		if (cartStage == 0 && mc.options.useKey.wasPressed() && mc.crosshairTarget instanceof BlockHitResult aim) {
+			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.RAIL)) {
+				cartReturnSlot = p.getInventory().getSelectedSlot();
+				p.getInventory().setSelectedSlot(i);
+				cartRailPos = aim.getBlockPos().offset(aim.getSide());
+				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, aim);
+				cartStage = 1;
+				cartAt = System.currentTimeMillis();
+				break;
+			}
+		}
+
+		if (cartStage == 1 && System.currentTimeMillis() - cartAt >= get("Cart Macro").get("Place delay (ms)")) {
+			cartStage = 0;
+			if (cartRailPos != null) for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.TNT_MINECART)) {
+				p.getInventory().setSelectedSlot(i);
+				var hit = new BlockHitResult(cartRailPos.toCenterPos(), Direction.UP, cartRailPos, false);
+				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, hit);
+				break;
+			}
+			if (cartReturnSlot >= 0) p.getInventory().setSelectedSlot(cartReturnSlot);
+			cartReturnSlot = -1;
+			cartRailPos = null;
+			get("Cart Macro").on = false;
+		}
+	}
+
+	// --- Enchantment lookups for Breach Swap (real vanilla "Breach") and Lunge Swap (a custom, non-vanilla enchant) ---
+
+	private static boolean hasEnchant(ItemStack stack, RegistryKey<Enchantment> key) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.world == null) return false;
+		var entry = mc.world.getRegistryManager().getOrThrow(RegistryKeys.ENCHANTMENT).getOptional(key).orElse(null);
+		return entry != null && EnchantmentHelper.getLevel(entry, stack) > 0;
+	}
+
+	private static boolean hasEnchantContaining(ItemStack stack, String fragment) {
+		ItemEnchantmentsComponent enchants = stack.getOrDefault(DataComponentTypes.ENCHANTMENTS, ItemEnchantmentsComponent.DEFAULT);
+		for (RegistryEntry<Enchantment> entry : enchants.getEnchantments())
+			if (entry.getKey().isPresent() && entry.getKey().get().getValue().getPath().contains(fragment)) return true;
+		return false;
 	}
 
 	private static Path file() { return FabricLoader.getInstance().getConfigDir().resolve("cowclient.properties"); }
@@ -477,7 +479,7 @@ public class CowClient implements ClientModInitializer {
 		try (Reader r = Files.newBufferedReader(file())) { in.load(r); }
 		catch (IOException e) { return; }
 		for (Module m : MODULES) {
-			if (!m.name.equals("Freecam")) m.on = Boolean.parseBoolean(in.getProperty(m.name, String.valueOf(m.on)));
+			if (!m.name.equals("Freecam") && !m.name.equals("Cart Macro")) m.on = Boolean.parseBoolean(in.getProperty(m.name, String.valueOf(m.on)));
 			m.key = number(in, m.name + ".key", m.key);
 			m.key2 = number(in, m.name + ".key2", m.key2);
 			m.key3 = number(in, m.name + ".key3", m.key3);
