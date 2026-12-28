@@ -234,7 +234,7 @@ public class CowClient implements ClientModInitializer {
 		if (get("Stun Slam").on && stunAt == 0) {
 			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).getItem() instanceof net.minecraft.item.BlockItem) {
 				p.getInventory().setSelectedSlot(i);
-				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, new BlockHitResult(p.getPos(),
+				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, new BlockHitResult(p.getEntityPos(),
 						net.minecraft.util.math.Direction.UP, p.getBlockPos().down(), false));
 				stunAt = System.currentTimeMillis();
 				break;
