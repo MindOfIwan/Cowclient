@@ -401,7 +401,7 @@ public class CowClient implements ClientModInitializer {
 		if (m.on && !held) m.on = false; // releasing the key disarms it again
 	}
 
-	private static void cartMacroTick(MinecraftClient mc, PlayerEntity p) {
+	private static void cartMacroTick(MinecraftClient mc, net.minecraft.client.network.ClientPlayerEntity p) {
 		if (!get("Cart Macro").on) { cartStage = 0; return; }
 
 		if (cartStage == 0 && mc.options.useKey.wasPressed() && mc.crosshairTarget instanceof BlockHitResult aim) {
