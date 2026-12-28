@@ -13,6 +13,7 @@
 		"EntityMixin",
 		"GameRendererMixin",
 		"TextMixin",
+		"MouseMixin",
 		"ClientAccessor",
 		"LivingAccessor",
 		"GameRendererAccessor"
