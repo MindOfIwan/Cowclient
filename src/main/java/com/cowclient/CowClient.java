@@ -52,7 +52,7 @@ public class CowClient implements ClientModInitializer {
 	private static long lastAttack, lastTotemCheck, lastPlace, pearlLanded;
 	private static net.minecraft.entity.projectile.thrown.EnderPearlEntity pearlFlying;
 	private static long breachAt, stunAt, lungeAt, lungeUseAt, minecartAt;
-	private static int breachSlot = -1, stunSlot = -1, lungeSlot = -1;
+	private static int breachSlot = -1, stunSlot = -1, lungeSlot = -1, stunTarget = -1;
 	private static boolean shiftWasDown, gaveNightVision;
 	private static boolean lungeTrigger;
 	private static double wheelDelta;
@@ -97,7 +97,7 @@ public class CowClient implements ClientModInitializer {
 		add("Hitmarker", "Visuals", "arrow", "Flashes when you hit").color("Color", 0xFFFFFF);
 		add("Keystrokes", "Visuals", "lever", "Shows WASD and clicks");
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
-		add("Breach", "Binds", "ender_pearl", "Every attack swaps to the configured hotbar slot, hits, and swaps back").number("Hotbar slot", 1, 1, 9).number("Swap back after (ms)", 300, 50, 1000);
+		add("Breach", "Binds", "diamond_sword", "Every attack swaps to the configured hotbar slot, hits, and swaps back").number("Hotbar slot", 1, 1, 9).number("Swap back after (ms)", 300, 50, 1000);
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Swap back after (ms)", 150, 50, 600);
 		add("Lunge Swap", "Binds", "feather", "Use the configured spear slot, right-click it, then swap back").number("Spear slot", 1, 1, 9).number("Right-click delay (ms)", 50, 0, 500).number("Swap back after (ms)", 250, 50, 800);
 		get("MiddleClickFriend").on = true;
@@ -173,10 +173,7 @@ public class CowClient implements ClientModInitializer {
 					for (int i = 0; i < 9; i++) if (player.getInventory().getStack(i).isOf(Items.MACE)) {
 						stunSlot = player.getInventory().getSelectedSlot();
 						player.getInventory().setSelectedSlot(i);
-						if (MinecraftClient.getInstance().interactionManager != null && entity instanceof LivingEntity living) {
-							MinecraftClient.getInstance().interactionManager.attackEntity(player, living);
-							player.swingHand(Hand.MAIN_HAND);
-						}
+						stunTarget = entity.getId();
 						stunAt = System.currentTimeMillis();
 						break;
 					}
@@ -249,35 +246,24 @@ public class CowClient implements ClientModInitializer {
 		if (on("NoJumpDelay")) ((LivingAccessor) p).cowclient$setJumpingCooldown(0);
 		if (on("FastCrystal") && p.getMainHandStack().isOf(Items.END_CRYSTAL)) ((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
 
-		if (get("Breach").on && breachAt == 0) {
-			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.ENDER_PEARL)) {
-				breachSlot = p.getInventory().getSelectedSlot();
-				p.getInventory().setSelectedSlot(i);
-				mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
-				p.swingHand(Hand.MAIN_HAND);
-				breachAt = System.currentTimeMillis();
-				break;
-			}
-			get("Breach").on = false;
-		}
 		if (breachAt > 0 && System.currentTimeMillis() - breachAt >= get("Breach").get("Swap back after (ms)")) {
 			if (breachSlot >= 0) p.getInventory().setSelectedSlot(breachSlot);
-			breachAt = 0; breachSlot = -1;
+			breachAt = 0;
+			breachSlot = -1;
 		}
 
-		if (get("Stun Slam").on && stunAt == 0) {
-			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).getItem() instanceof net.minecraft.item.BlockItem) {
-				p.getInventory().setSelectedSlot(i);
-				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, new BlockHitResult(p.getEntityPos(),
-						net.minecraft.util.math.Direction.UP, p.getBlockPos().down(), false));
-				stunAt = System.currentTimeMillis();
-				break;
+		if (stunTarget >= 0) {
+			var target = mc.world.getEntityById(stunTarget);
+			if (target instanceof LivingEntity living && mc.interactionManager != null) {
+				mc.interactionManager.attackEntity(p, living);
+				p.swingHand(Hand.MAIN_HAND);
 			}
-			get("Stun Slam").on = false;
+			stunTarget = -1;
 		}
-		if (stunAt > 0 && System.currentTimeMillis() - stunAt >= get("Stun Slam").get("Break after (ms)")) {
-			mc.interactionManager.attackBlock(p.getBlockPos().down(), net.minecraft.util.math.Direction.UP);
+		if (stunAt > 0 && System.currentTimeMillis() - stunAt >= get("Stun Slam").get("Swap back after (ms)")) {
+			if (stunSlot >= 0) p.getInventory().setSelectedSlot(stunSlot);
 			stunAt = 0;
+			stunSlot = -1;
 		}
 
 		if (get("Lunge Swap").on && lungeAt == 0) {
@@ -312,6 +298,15 @@ public class CowClient implements ClientModInitializer {
 			if (breachSlot >= 0) p.getInventory().setSelectedSlot(breachSlot);
 			breachAt = 0;
 			breachSlot = -1;
+		}
+
+		if (stunTarget >= 0) {
+			var target = mc.world.getEntityById(stunTarget);
+			if (target instanceof LivingEntity living && mc.interactionManager != null) {
+				mc.interactionManager.attackEntity(p, living);
+				p.swingHand(Hand.MAIN_HAND);
+			}
+			stunTarget = -1;
 		}
 		if (stunAt > 0 && System.currentTimeMillis() - stunAt >= get("Stun Slam").get("Swap back after (ms)")) {
 			if (stunSlot >= 0) p.getInventory().setSelectedSlot(stunSlot);
