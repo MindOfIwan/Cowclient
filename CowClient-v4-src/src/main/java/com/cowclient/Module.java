@@ -1,0 +1,45 @@
+package com.cowclient;
+
+import java.util.*;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.Identifier;
+
+public class Module {
+	public enum Type { NUMBER, BOOL, COLOR }
+
+	public static class Setting {
+		public final String name;
+		public final Type type;
+		public final int min, max;
+		public int value;
+
+		Setting(String name, Type type, int value, int min, int max) {
+			this.name = name; this.type = type; this.value = value; this.min = min; this.max = max;
+		}
+	}
+
+	public final String name, tab, info;
+	private final String icon;
+	public final List<Setting> settings = new ArrayList<>();
+	public boolean on;
+	public int key = -1; // -1 = no key
+	boolean keyDown;
+
+	Module(String name, String tab, String icon, String info) {
+		this.name = name; this.tab = tab; this.icon = icon; this.info = info;
+	}
+
+	Module number(String n, int value, int min, int max) { settings.add(new Setting(n, Type.NUMBER, value, min, max)); return this; }
+	Module bool(String n, boolean value) { settings.add(new Setting(n, Type.BOOL, value ? 1 : 0, 0, 1)); return this; }
+	Module color(String n, int rgb) { settings.add(new Setting(n, Type.COLOR, 0xFF000000 | rgb, 0, 255)); return this; }
+
+	public int get(String n) {
+		for (Setting s : settings) if (s.name.equals(n)) return s.value;
+		throw new IllegalArgumentException(name + "." + n);
+	}
+
+	public ItemStack icon() {
+		return new ItemStack(Registries.ITEM.get(Identifier.of("minecraft", icon)));
+	}
+}
