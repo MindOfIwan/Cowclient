@@ -16,8 +16,8 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 public class ClickGui extends Screen {
-	private static final String[] TABS = { "Combat", "ESP", "Visuals", "Player", "Optimize", "Blocks", "Friends" };
-	private static final String[] ICONS = { "iron_sword", "ender_eye", "painting", "leather_boots", "end_crystal", "grass_block", "cake" };
+	private static final String[] TABS = { "Combat", "ESP", "Visuals", "Player", "Optimize", "Binds", "Blocks", "Friends" };
+	private static final String[] ICONS = { "iron_sword", "ender_eye", "painting", "leather_boots", "end_crystal", "tripwire_hook", "grass_block", "cake" };
 	private static final Identifier COW = Identifier.of("cowclient", "textures/cow.png");
 	private static final int W = 400, H = 252, SIDE = 92;
 	private static String friendName = "";
@@ -222,7 +222,30 @@ public class ClickGui extends Screen {
 		if (tip != null) ctx.drawTooltip(textRenderer, Text.literal(tip), mx, my);
 	}
 
+	private List<net.minecraft.entity.EntityType<?>> mobTypes() {
+		return net.minecraft.registry.Registries.ENTITY_TYPE.stream()
+				.filter(t -> net.minecraft.entity.mob.MobEntity.class.isAssignableFrom(t.getBaseClass()))
+				.sorted(Comparator.comparing(t -> net.minecraft.registry.Registries.ENTITY_TYPE.getId(t).getPath()))
+				.toList();
+	}
+
 	private void renderSettings(DrawContext ctx) {
+		if (editing != null && editing.mobPicker) {
+			ctx.drawText(textRenderer, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
+			ctx.drawCenteredTextWithShadow(textRenderer, "Mobs to show (none picked = all)", left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
+			var list = mobTypes();
+			for (int i = 0; i < visible() && scroll + i < list.size(); i++) {
+				var type = list.get(scroll + i);
+				String id = net.minecraft.registry.Registries.ENTITY_TYPE.getId(type).getPath();
+				int x = left + SIDE + 6, y = top + 30 + i * 21;
+				boolean picked = editing.mobs.contains(id);
+				round(ctx, x, y, W - SIDE - 14, 19, picked ? 0xFF28402C : 0xFF202029);
+				ctx.drawText(textRenderer, id, x + 6, y + 5, 0xFFFFFFFF, false);
+				if (picked) ctx.drawText(textRenderer, "ON", left + W - 30, y + 5, 0xFF60FF80, false);
+			}
+			return;
+		}
+
 		String title = editing != null ? editing.name : Registries.BLOCK.get(Identifier.of(editingBlock)).getName().getString();
 		ctx.drawText(textRenderer, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
 		ctx.drawCenteredTextWithShadow(textRenderer, title, left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
@@ -253,6 +276,16 @@ public class ClickGui extends Screen {
 			}
 		}
 		boolean inContent = mx >= left + SIDE + 6 && mx < left + W - 8;
+		if (inSettings() && editing != null && editing.mobPicker) {
+			var list = mobTypes();
+			int i = (int) Math.floor((my - top - 30) / 21);
+			if (inContent && i >= 0 && i < visible() && scroll + i < list.size()) {
+				String id = net.minecraft.registry.Registries.ENTITY_TYPE.getId(list.get(scroll + i)).getPath();
+				if (!editing.mobs.remove(id)) editing.mobs.add(id);
+				CowClient.save();
+			}
+			return true;
+		}
 		if (inSettings()) {
 			if (mx >= left + SIDE && mx < left + SIDE + 60 && my >= top && my < top + 28) { open(null, null); return true; }
 			List<Row> rows = rows();
@@ -292,6 +325,7 @@ public class ClickGui extends Screen {
 			for (int i = 0; i < list.size(); i++) {
 				int x = cardX(i), y = cardY(i);
 				if (mx >= x && mx < x + 147 && my >= y && my < y + 28) {
+					if (list.get(i).name.equals("HUD Editor")) { client.setScreen(new HudEditorScreen()); return true; }
 					if (click.button() == 1) open(list.get(i), null);
 					else CowClient.toggle(list.get(i));
 					return true;
@@ -304,7 +338,8 @@ public class ClickGui extends Screen {
 	@Override
 	public boolean mouseScrolled(double mx, double my, double h, double v) {
 		int step = (int) Math.signum(v);
-		int max = inSettings() ? rows().size() - visible() : tab.equals("Blocks") ? matches().size() - 9
+		int max = inSettings() && editing != null && editing.mobPicker ? mobTypes().size() - visible()
+				: inSettings() ? rows().size() - visible() : tab.equals("Blocks") ? matches().size() - 9
 				: tab.equals("Friends") ? people().size() - 9 : 0;
 		scroll = Math.max(0, Math.min(scroll - step * (tab.equals("Blocks") && !inSettings() ? 3 : 1), max));
 		return true;

@@ -157,10 +157,12 @@ public class Hud {
 					String s = player.getName().getString();
 					if (CowClient.isFriend(s)) s = "[Friend] " + s;
 					if (tags.get("Health") == 1) s += "  " + (int) Math.ceil(player.getHealth() + player.getAbsorptionAmount()) + " HP";
-					label(ctx, p.add(0, h + 0.5, 0), s, tags.get("Held item") == 1 ? player.getMainHandStack() : ItemStack.EMPTY, tags.get("Text color"));
+					nametag(ctx, p.add(0, h + 0.5, 0), s, player, tags);
 				}
 			} else if (e instanceof MobEntity) {
-				if (CowClient.on("ESP")) box(ctx, min, max, CowClient.get("ESP").get(e instanceof Monster ? "Hostile" : "Passive"));
+				String mobId = Registries.ENTITY_TYPE.getId(e.getType()).getPath();
+				if (CowClient.on("ESP") && (CowClient.get("ESP").mobs.isEmpty() || CowClient.get("ESP").mobs.contains(mobId)))
+					box(ctx, min, max, CowClient.get("ESP").get(e instanceof Monster ? "Hostile" : "Passive"));
 			} else if (e instanceof ItemEntity item && CowClient.on("ItemESP")) {
 				box(ctx, min, max, CowClient.get("ItemESP").get("Color"));
 				if (CowClient.get("ItemESP").get("Labels") == 1) label(ctx, p.add(0, 0.6, 0), item.getStack().getName().getString() + " x" + item.getStack().getCount(), item.getStack(), 0xFFFFFFFF);
@@ -194,7 +196,9 @@ public class Hud {
 			ctx.drawText(text, info, 4, ctx.getScaledWindowHeight() - 12, hud.get("Text color"), true);
 		}
 		if (CowClient.on("Armor HUD")) {
-			int x = ctx.getScaledWindowWidth() / 2 + 10, y = ctx.getScaledWindowHeight() - CowClient.get("Armor HUD").get("Height");
+			Module m = CowClient.get("Armor HUD");
+			int[] pos = m.pos(ctx.getScaledWindowWidth() / 2 + 10, ctx.getScaledWindowHeight() - m.get("Height"));
+			int x = pos[0], y = pos[1];
 			for (EquipmentSlot slot : new EquipmentSlot[] { EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET }) {
 				ItemStack stack = mc.player.getEquippedStack(slot);
 				if (!stack.isEmpty()) {
@@ -277,6 +281,30 @@ public class Hud {
 		m.scale(length, 1f);
 		ctx.fill(0, 0, 1, 1, color);
 		m.popMatrix();
+	}
+
+	private static void nametag(DrawContext ctx, Vec3d at, String s, PlayerEntity player, Module tags) {
+		double[] proj = project(toCamera(at));
+		if (proj == null) return;
+		var text = MinecraftClient.getInstance().textRenderer;
+		int color = tags.get("Text color");
+		int x = (int) proj[0], y = (int) proj[1] - 9;
+		int width = text.getWidth(s);
+		ctx.fill(x - width / 2 - 3, y - 2, x + width / 2 + 3, y + 9, 0xB0000000);
+		ctx.drawText(text, s, x - width / 2, y, color, true);
+		if (tags.get("Armor") == 0 && tags.get("Held item") == 0) return;
+		int slots = (tags.get("Armor") == 1 ? 4 : 0) + (tags.get("Held item") == 1 ? 2 : 0);
+		int ix = x - slots * 9;
+		int iy = y + 11;
+		if (tags.get("Armor") == 1) for (EquipmentSlot slot : new EquipmentSlot[] { EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET }) {
+			ItemStack stack = player.getEquippedStack(slot);
+			if (!stack.isEmpty()) { ctx.drawItem(stack, ix, iy); ctx.drawStackOverlay(text, stack, ix, iy); }
+			ix += 18;
+		}
+		if (tags.get("Held item") == 1) for (ItemStack stack : new ItemStack[] { player.getMainHandStack(), player.getOffHandStack() }) {
+			if (!stack.isEmpty()) { ctx.drawItem(stack, ix, iy); ctx.drawStackOverlay(text, stack, ix, iy); }
+			ix += 18;
+		}
 	}
 
 	private static void label(DrawContext ctx, Vec3d at, String s, ItemStack icon, int color) {

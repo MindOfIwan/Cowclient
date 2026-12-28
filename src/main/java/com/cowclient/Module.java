@@ -22,13 +22,19 @@ public class Module {
 	public final String name, tab, info;
 	private final String icon;
 	public final List<Setting> settings = new ArrayList<>();
+	public final Set<String> mobs = new LinkedHashSet<>(); // empty = all mobs
 	public boolean on;
-	public int key = -1; // -1 = no key
-	boolean keyDown;
+	public int key = -1, key2 = -1, key3 = -1; // -1 = no key
+	boolean keyDown, key2Down, key3Down;
+	public int posX = Integer.MIN_VALUE, posY; // MIN_VALUE = use the default spot
 
-	Module(String name, String tab, String icon, String info) {
-		this.name = name; this.tab = tab; this.icon = icon; this.info = info;
+	Module(String name, String tab, String icon, String info) { this(name, tab, icon, info, false); }
+
+	Module(String name, String tab, String icon, String info, boolean mobPicker) {
+		this.name = name; this.tab = tab; this.icon = icon; this.info = info; this.mobPicker = mobPicker;
 	}
+
+	public final boolean mobPicker;
 
 	Module number(String n, int value, int min, int max) { settings.add(new Setting(n, Type.NUMBER, value, min, max)); return this; }
 	Module bool(String n, boolean value) { settings.add(new Setting(n, Type.BOOL, value ? 1 : 0, 0, 1)); return this; }
@@ -37,6 +43,10 @@ public class Module {
 	public int get(String n) {
 		for (Setting s : settings) if (s.name.equals(n)) return s.value;
 		throw new IllegalArgumentException(name + "." + n);
+	}
+
+	public int[] pos(int defaultX, int defaultY) {
+		return posX == Integer.MIN_VALUE ? new int[] { defaultX, defaultY } : new int[] { posX, posY };
 	}
 
 	public ItemStack icon() {

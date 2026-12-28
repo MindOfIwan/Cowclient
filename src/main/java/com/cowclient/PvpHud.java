@@ -34,7 +34,8 @@ class PvpHud {
 			seen = now;
 		}
 		if (CowClient.on("TargetHUD") && target != null && target.isAlive() && now - seen < 3000) {
-			int x = w / 2 + 20, y = h / 2 + 14;
+			int[] pos = CowClient.get("TargetHUD").pos(w / 2 + 20, h / 2 + 14);
+			int x = pos[0], y = pos[1];
 			ctx.fill(x, y, x + 120, y + 46, 0xC0101014);
 			ctx.fill(x, y, x + 2, y + 46, CowClient.accent());
 			ctx.drawText(text, target.getName(), x + 7, y + 4, 0xFFFFFFFF, true);
@@ -47,15 +48,16 @@ class PvpHud {
 
 		if (CowClient.on("ItemCounter")) {
 			Item[] items = { Items.TOTEM_OF_UNDYING, Items.ENDER_PEARL, Items.GOLDEN_APPLE, Items.END_CRYSTAL };
-			int y = h / 2 - 40;
+			int[] pos = CowClient.get("ItemCounter").pos(4, h / 2 - 40);
+			int itemX = pos[0], y = pos[1];
 			for (Item item : items) {
 				int count = 0;
 				for (int i = 0; i < mc.player.getInventory().size(); i++) {
 					ItemStack s = mc.player.getInventory().getStack(i);
 					if (s.isOf(item)) count += s.getCount();
 				}
-				ctx.drawItem(new ItemStack(item), 4, y);
-				ctx.drawText(text, "x" + count, 23, y + 5, count == 0 ? 0xFFFF5555 : 0xFFFFFFFF, true);
+				ctx.drawItem(new ItemStack(item), itemX, y);
+				ctx.drawText(text, "x" + count, itemX + 19, y + 5, count == 0 ? 0xFFFF5555 : 0xFFFFFFFF, true);
 				y += 19;
 			}
 		}
@@ -68,7 +70,8 @@ class PvpHud {
 		while (!right.isEmpty() && now - right.peek() > 1000) right.poll();
 
 		if (CowClient.on("Keystrokes")) {
-			int x = 4, y = h - 80;
+			int[] pos = CowClient.get("Keystrokes").pos(4, h - 80);
+			int x = pos[0], y = pos[1];
 			key(ctx, mc, x + 22, y, 20, "W", mc.options.forwardKey.isPressed());
 			key(ctx, mc, x, y + 22, 20, "A", mc.options.leftKey.isPressed());
 			key(ctx, mc, x + 22, y + 22, 20, "S", mc.options.backKey.isPressed());

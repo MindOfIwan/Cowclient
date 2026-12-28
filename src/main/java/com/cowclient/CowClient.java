@@ -49,12 +49,15 @@ public class CowClient implements ClientModInitializer {
 	}
 
 	public static String fakeName = "CowUser";
-	private static long lastAttack;
+	private static long lastAttack, lastTotemCheck, lastPlace, pearlLanded;
+	private static net.minecraft.entity.projectile.thrown.EnderPearlEntity pearlFlying;
+	private static long breachAt, stunAt, lungeAt;
+	private static int breachSlot = -1, lungeSlot = -1;
 	private static boolean shiftWasDown, gaveNightVision;
 
 	static {
 		add("Triggerbot", "Combat", "iron_sword", "Attacks what your crosshair is on").bool("Players only", false).number("Extra delay (ms)", 0, 0, 1000).number("Charge needed %", 100, 50, 100);
-		add("AutoTotem", "Combat", "totem_of_undying", "Keeps a totem in your off hand").number("Below health", 20, 1, 20);
+		add("AutoTotem", "Combat", "totem_of_undying", "Keeps a totem in your off hand").number("Below health", 20, 1, 20).number("Check every (ms)", 0, 0, 500);
 		add("PlayerESP", "ESP", "diamond_chestplate", "Boxes around players").color("Color", 0xFF4040);
 		add("ESP", "ESP", "zombie_head", "Boxes around mobs").color("Hostile", 0xFF9030).color("Passive", 0x50FF70);
 		add("ItemESP", "ESP", "diamond", "Shows dropped items").color("Color", 0x40E0FF).bool("Labels", true);
@@ -63,7 +66,7 @@ public class CowClient implements ClientModInitializer {
 				.color("Furnaces", 0xAAAAAA).color("Hoppers etc.", 0x55DDFF).color("Other storage", 0x55FF88);
 		add("BlockESP", "ESP", "diamond_ore", "Blocks picked in the Blocks tab").number("Reach (chunks)", 24, 1, 32).number("Max boxes", 800, 50, 2000).bool("Tracers", false);
 		add("Tracers", "ESP", "arrow", "Lines to players").color("Color", 0xFF4040);
-		add("Nametags", "Visuals", "name_tag", "Name, health and held item").bool("Health", true).bool("Held item", true).color("Text color", 0xFFFFFF);
+		add("Nametags", "Visuals", "name_tag", "Name, health, armor and held item").bool("Health", true).bool("Armor", true).bool("Held item", true).color("Text color", 0xFFFFFF);
 		add("NameProtect", "Visuals", "writable_book", "Hides your name on your screen");
 		add("Freecam", "Visuals", "ender_eye", "Fly the camera, body stays put").number("Speed", 12, 2, 60);
 		add("Fullbright", "Visuals", "glowstone", "See in the dark");
@@ -72,6 +75,7 @@ public class CowClient implements ClientModInitializer {
 		add("Info HUD", "Visuals", "compass", "Coordinates and FPS").bool("Coordinates", true).bool("FPS", true).color("Text color", 0xFFFFFF);
 		add("Armor HUD", "Visuals", "golden_helmet", "Armor and durability").number("Height", 58, 20, 200);
 		add("Rainbow", "Visuals", "amethyst_shard", "Rainbow theme color").number("Seconds per cycle", 4, 1, 20);
+		add("HUD Editor", "Visuals", "painting", "Opens a screen to drag your HUD elements where you want");
 		add("AutoSprint", "Player", "leather_boots", "Sprints when you walk forward");
 		add("AutoTool", "Player", "diamond_pickaxe", "Picks the fastest hotbar tool");
 		add("AutoRespawn", "Player", "red_bed", "Respawns instantly");
@@ -80,19 +84,26 @@ public class CowClient implements ClientModInitializer {
 		add("NoMissDelay", "Optimize", "diamond_sword", "No pause after a missed swing");
 		add("NoJumpDelay", "Optimize", "rabbit_foot", "Jump again with no delay");
 		add("ShieldBreaker", "Optimize", "diamond_axe", "Swaps to an axe on blocking players");
+		add("FastPlace", "Optimize", "cobblestone", "No delay placing blocks").number("Blocks per second", 20, 5, 40);
+		add("PearlCatch", "Optimize", "wind_charge", "Throws a wind charge right after your pearl lands").number("Delay (ms)", 150, 0, 500);
+		add("MinecartBoost", "Optimize", "minecart", "Launches your TNT minecart on use").number("Speed", 10, 1, 30);
 		add("MiddleClickFriend", "Combat", "cake", "Middle click a player to add or remove them");
 		add("TargetHUD", "Visuals", "netherite_sword", "Health and gear of who you're fighting");
 		add("Crosshair", "Visuals", "target", "Custom crosshair").number("Style", 1, 1, 3).color("Color", 0x50FF90);
 		add("Hitmarker", "Visuals", "arrow", "Flashes when you hit").color("Color", 0xFFFFFF);
 		add("Keystrokes", "Visuals", "lever", "Shows WASD and clicks");
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
+		add("Breach", "Binds", "ender_pearl", "Press its key: swaps to a pearl, throws it, swaps back").number("Swap back after (ms)", 300, 50, 1000);
+		add("Stun Slam", "Binds", "piston", "Press its key: places a block under you, then breaks it").number("Break after (ms)", 150, 50, 600);
+		add("Lunge Swap", "Binds", "feather", "Press its key: jumps forward, then swaps to your sword").number("Swap after (ms)", 250, 50, 800);
 		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
+		get("ESP").mobs.addAll(java.util.List.of("zombie", "skeleton", "creeper", "spider", "enderman", "cow", "pig", "sheep", "chicken", "villager"));
 	}
 
 	private static Module add(String n, String t, String i, String d) {
-		Module m = new Module(n, t, i, d);
+		Module m = new Module(n, t, i, d, t.equals("ESP") && i.equals("zombie_head"));
 		MODULES.add(m);
 		return m;
 	}
@@ -160,8 +171,13 @@ public class CowClient implements ClientModInitializer {
 
 		for (Module m : MODULES) {
 			boolean down = m.key >= 0 && InputUtil.isKeyPressed(mc.getWindow(), m.key);
-			if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && !m.name.equals("Zoom")) toggle(m);
-			m.keyDown = down;
+			boolean down2 = m.key2 >= 0 && InputUtil.isKeyPressed(mc.getWindow(), m.key2);
+			boolean down3 = m.key3 >= 0 && InputUtil.isKeyPressed(mc.getWindow(), m.key3);
+			boolean quick = !m.name.equals("Zoom");
+			if (down && !m.keyDown && mc.currentScreen == null && mc.player != null && quick) toggle(m);
+			if (down2 && !m.key2Down && mc.currentScreen == null && mc.player != null && quick) toggle(m);
+			if (down3 && !m.key3Down && mc.currentScreen == null && mc.player != null && quick) toggle(m);
+			m.keyDown = down; m.key2Down = down2; m.key3Down = down3;
 		}
 
 		if (mc.player == null || mc.world == null || mc.interactionManager == null) {
@@ -173,6 +189,12 @@ public class CowClient implements ClientModInitializer {
 		if (on("AutoRespawn") && p.isDead()) p.requestRespawn();
 		Freecam.tick();
 		Hud.scan(mc);
+		if (on("PearlCatch")) {
+			var found = mc.world.getEntitiesByClass(net.minecraft.entity.projectile.thrown.EnderPearlEntity.class,
+					p.getBoundingBox().expand(64), e -> e.getOwner() == p);
+			if (!found.isEmpty()) pearlFlying = found.get(0);
+			else if (pearlFlying != null) { pearlLanded = System.currentTimeMillis(); pearlFlying = null; }
+		}
 
 		if (on("Fullbright")) {
 			p.addStatusEffect(new StatusEffectInstance(StatusEffects.NIGHT_VISION, 400, 0, false, false, false));
@@ -193,6 +215,60 @@ public class CowClient implements ClientModInitializer {
 		if (on("NoJumpDelay")) ((LivingAccessor) p).cowclient$setJumpingCooldown(0);
 		if (on("FastCrystal") && p.getMainHandStack().isOf(Items.END_CRYSTAL)) ((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
 
+		if (get("Breach").on && breachAt == 0) {
+			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.ENDER_PEARL)) {
+				breachSlot = p.getInventory().getSelectedSlot();
+				p.getInventory().setSelectedSlot(i);
+				mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
+				p.swingHand(Hand.MAIN_HAND);
+				breachAt = System.currentTimeMillis();
+				break;
+			}
+			get("Breach").on = false;
+		}
+		if (breachAt > 0 && System.currentTimeMillis() - breachAt >= get("Breach").get("Swap back after (ms)")) {
+			if (breachSlot >= 0) p.getInventory().setSelectedSlot(breachSlot);
+			breachAt = 0; breachSlot = -1;
+		}
+
+		if (get("Stun Slam").on && stunAt == 0) {
+			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).getItem() instanceof net.minecraft.item.BlockItem) {
+				p.getInventory().setSelectedSlot(i);
+				mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, new BlockHitResult(p.getPos(),
+						net.minecraft.util.math.Direction.UP, p.getBlockPos().down(), false));
+				stunAt = System.currentTimeMillis();
+				break;
+			}
+			get("Stun Slam").on = false;
+		}
+		if (stunAt > 0 && System.currentTimeMillis() - stunAt >= get("Stun Slam").get("Break after (ms)")) {
+			mc.interactionManager.attackBlock(p.getBlockPos().down(), net.minecraft.util.math.Direction.UP);
+			stunAt = 0;
+		}
+
+		if (get("Lunge Swap").on && lungeAt == 0) {
+			p.setSprinting(true);
+			p.jump();
+			lungeSlot = p.getInventory().getSelectedSlot();
+			lungeAt = System.currentTimeMillis();
+			get("Lunge Swap").on = false;
+		}
+		if (lungeAt > 0 && System.currentTimeMillis() - lungeAt >= get("Lunge Swap").get("Swap after (ms)")) {
+			for (int i = 0; i < 9; i++) if (Registries.ITEM.getId(p.getInventory().getStack(i).getItem()).getPath().contains("sword")) { p.getInventory().setSelectedSlot(i); break; }
+			lungeAt = 0;
+		}
+
+		if (on("PearlCatch") && pearlFlying != null && !mc.player.getActiveItem().isOf(Items.WIND_CHARGE)
+				&& System.currentTimeMillis() - pearlLanded >= get("PearlCatch").get("Delay (ms)") && pearlLanded > 0) {
+			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.WIND_CHARGE)) {
+				p.getInventory().setSelectedSlot(i);
+				mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
+				p.swingHand(Hand.MAIN_HAND);
+				pearlFlying = null; pearlLanded = 0;
+				break;
+			}
+		}
+
 		if (on("ShieldBreaker") && mc.crosshairTarget instanceof EntityHitResult aim
 				&& aim.getEntity() instanceof PlayerEntity enemy && enemy.isBlocking() && !isFriend(enemy.getName().getString())) {
 			for (int i = 0; i < 9; i++) {
@@ -205,13 +281,29 @@ public class CowClient implements ClientModInitializer {
 		if (on("AutoSprint") && mc.options.forwardKey.isPressed() && !p.isSneaking() && !p.horizontalCollision
 				&& p.getHungerManager().getFoodLevel() > 6) p.setSprinting(true);
 
-		if (on("AutoTotem") && p.getHealth() <= get("AutoTotem").get("Below health") && !p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+		if (on("AutoTotem") && System.currentTimeMillis() - lastTotemCheck >= get("AutoTotem").get("Check every (ms)")
+				&& p.getHealth() <= get("AutoTotem").get("Below health") && !p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+			lastTotemCheck = System.currentTimeMillis();
 			for (int i = 0; i < 36; i++) {
 				if (!p.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) continue;
 				// hotbar slots are 36-44 in the inventory screen, button 40 = off hand
 				mc.interactionManager.clickSlot(p.playerScreenHandler.syncId, i < 9 ? i + 36 : i, 40, SlotActionType.SWAP, p);
 				break;
 			}
+		}
+
+		if (on("FastPlace") && mc.options.useKey.isPressed()) {
+			long gap = 1000L / get("FastPlace").get("Blocks per second");
+			if (System.currentTimeMillis() - lastPlace >= gap) {
+				((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
+				lastPlace = System.currentTimeMillis();
+			}
+		}
+
+		if (on("MinecartBoost") && p.getVehicle() instanceof net.minecraft.entity.vehicle.TntMinecartEntity cart
+				&& mc.options.useKey.wasPressed()) {
+			double yaw = Math.toRadians(p.getYaw()), speed = get("MinecartBoost").get("Speed") / 10.0;
+			cart.setVelocity(-Math.sin(yaw) * speed, cart.getVelocity().y, Math.cos(yaw) * speed);
 		}
 
 		if (on("AutoTool") && mc.options.attackKey.isPressed() && mc.crosshairTarget instanceof BlockHitResult hit
@@ -245,7 +337,11 @@ public class CowClient implements ClientModInitializer {
 		for (Module m : MODULES) {
 			out.setProperty(m.name, String.valueOf(m.on));
 			out.setProperty(m.name + ".key", String.valueOf(m.key));
+			out.setProperty(m.name + ".key2", String.valueOf(m.key2));
+			out.setProperty(m.name + ".key3", String.valueOf(m.key3));
 			for (var s : m.settings) out.setProperty(m.name + "." + s.name, String.valueOf(s.value));
+			if (!m.mobs.isEmpty()) out.setProperty("mobs." + m.name, String.join(",", m.mobs));
+			if (m.posX != Integer.MIN_VALUE) { out.setProperty(m.name + ".posX", String.valueOf(m.posX)); out.setProperty(m.name + ".posY", String.valueOf(m.posY)); }
 		}
 		BLOCK_COLORS.forEach((id, c) -> out.setProperty("color." + id, String.valueOf(c)));
 		out.setProperty("fakeName", fakeName);
@@ -268,10 +364,19 @@ public class CowClient implements ClientModInitializer {
 		for (Module m : MODULES) {
 			if (!m.name.equals("Freecam")) m.on = Boolean.parseBoolean(in.getProperty(m.name, String.valueOf(m.on)));
 			m.key = number(in, m.name + ".key", m.key);
+			m.key2 = number(in, m.name + ".key2", m.key2);
+			m.key3 = number(in, m.name + ".key3", m.key3);
 			for (var s : m.settings) s.value = number(in, m.name + "." + s.name, s.value);
 		}
-		for (String k : in.stringPropertyNames())
+		for (String k : in.stringPropertyNames()) {
 			if (k.startsWith("color.")) BLOCK_COLORS.put(k.substring(6), number(in, k, -1));
+			if (k.startsWith("mobs.")) {
+				get(k.substring(5)).mobs.clear();
+				for (String s : in.getProperty(k).split(",")) if (!s.isEmpty()) get(k.substring(5)).mobs.add(s);
+			}
+			if (k.endsWith(".posX")) get(k.substring(0, k.length() - 5)).posX = number(in, k, Integer.MIN_VALUE);
+			if (k.endsWith(".posY")) get(k.substring(0, k.length() - 5)).posY = number(in, k, 0);
+		}
 		fakeName = in.getProperty("fakeName", fakeName);
 		for (String f : in.getProperty("friends", "").split(",")) if (!f.isEmpty()) FRIENDS.add(f);
 		if (in.containsKey("blocks")) {
