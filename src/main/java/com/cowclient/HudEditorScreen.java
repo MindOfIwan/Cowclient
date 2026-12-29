@@ -39,11 +39,7 @@ public class HudEditorScreen extends Screen {
 			boolean right = x < 0; // negative = anchored from the right edge
 			int px = right ? width + x - size[0] : x;
 			ctx.fill(px, y, px + size[0], y + size[1], dragging == m ? 0x90FFFFFF : 0x6033333F);
-			int ac = CowClient.accent();
-ctx.fill(px, y, px + size[0], y + 1, ac);
-ctx.fill(px, y + size[1] - 1, px + size[0], y + size[1], ac);
-ctx.fill(px, y, px + 1, y + size[1], ac);
-ctx.fill(px + size[0] - 1, y, px + size[0], y + size[1], ac);
+			ctx.drawBorder(px, y, size[0], size[1], CowClient.accent());
 			ctx.drawCenteredTextWithShadow(textRenderer, name, px + size[0] / 2, y + size[1] / 2 - 4, 0xFFFFFFFF);
 		}
 		super.render(ctx, mx, my, delta);
