@@ -16,6 +16,10 @@ a server that explicitly permits it.
    Client**'s Mods window if you use Lunar.
 4. Launch Minecraft on the Fabric 1.21.11 profile.
 
+## Dont trust it?
+
+Read the code or scan it.
+
 ## Opening the menu
 
 Press **Right Shift** in-game to open and close CowClient's menu.
