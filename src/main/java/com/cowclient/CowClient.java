@@ -22,12 +22,21 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.item.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.PiercingWeaponComponent;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.EnchantmentHelper;
+import net.minecraft.enchantment.Enchantments;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.text.Text;
 import net.minecraft.block.BlockState;
 import net.minecraft.util.Identifier;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
@@ -59,6 +68,10 @@ public class CowClient implements ClientModInitializer {
 	private static long stunAt, stunHitAt;
 	private static int stunSlot = -1, stunTarget = -1;
 	private static boolean stunHit;
+	private static ClientPlayerEntity pendingLungePlayer;
+	private static int pendingLungeOriginalSlot = -1;
+	private static int pendingLungeSpearSlot = -1;
+	private static int pendingLungeTicks;
 
 	static {
 		add("Triggerbot", "Combat", "iron_sword", "Attacks what your crosshair is on").bool("Players only", false).number("Extra delay (ms)", 0, 0, 1000).number("Charge needed %", 100, 50, 100);
@@ -98,6 +111,7 @@ public class CowClient implements ClientModInitializer {
 		add("Keystrokes", "Visuals", "lever", "Shows WASD and clicks");
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Hit delay (ms)", 150, 0, 1000).number("Swap back after (ms)", 150, 50, 600);
+		add("Lunge Swap", "Binds", "trident", "Uses a Lunge spear's piercing attack when you attack an entity").number("Swap delay (ms)", 0, 0, 1000);
 		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
@@ -157,7 +171,9 @@ public class CowClient implements ClientModInitializer {
 			// with weakness the hit may not break it, so leave the crystal alone
 			if (world.isClient() && on("CrystalOptimizer") && entity instanceof EndCrystalEntity
 					&& !player.hasStatusEffect(StatusEffects.WEAKNESS)) entity.discard();
-			if (world.isClient()) {
+			if (world.isClient() && player instanceof ClientPlayerEntity clientPlayer) {
+				if (on("Lunge Swap") && handleLungeSwap(MinecraftClient.getInstance(), clientPlayer, entity))
+					return ActionResult.FAIL;
 				lastHit = System.currentTimeMillis();
 				if (on("Stun Slam") && player.fallDistance >= get("Stun Slam").get("Fall distance")
 						&& player.getMainHandStack().isIn(ItemTags.AXES) && stunAt == 0) {
@@ -218,11 +234,13 @@ public class CowClient implements ClientModInitializer {
 		}
 
 		if (mc.player == null || mc.world == null || mc.interactionManager == null) {
+			clearPendingLunge();
 			if (on("Freecam")) { get("Freecam").on = false; Freecam.set(false); }
 			Hud.clear();
 			return;
 		}
 		var p = mc.player;
+		advancePendingLunge(mc, p);
 		for (int action : actionTriggers) performAction(mc, p, action);
 		if (on("AutoRespawn") && p.isDead()) p.requestRespawn();
 		Freecam.tick();
@@ -332,6 +350,104 @@ public class CowClient implements ClientModInitializer {
 		}
 
 		wheelDelta = 0;
+	}
+
+	private static boolean handleLungeSwap(MinecraftClient mc, ClientPlayerEntity player, net.minecraft.entity.Entity target) {
+		if (mc.crosshairTarget instanceof BlockHitResult) return false;
+		if (target instanceof PlayerEntity other && isFriend(other.getName().getString())) return true;
+		if (stunAt != 0) return false;
+		if (pendingLungePlayer != null) return true;
+
+		RegistryEntry<Enchantment> lunge = mc.world.getRegistryManager()
+				.getOrThrow(RegistryKeys.ENCHANTMENT).getOptional(Enchantments.LUNGE).orElse(null);
+		if (lunge == null) return false;
+
+		int slot = findLungeSpear(player, lunge);
+		if (slot < 0) return false;
+
+		ItemStack spear = player.getInventory().getStack(slot);
+		if (spear.get(DataComponentTypes.PIERCING_WEAPON) == null
+				|| player.getAttackCooldownProgress(0.0f) < 1.0f
+				|| player.getItemCooldownManager().isCoolingDown(spear)) return false;
+
+		int original = player.getInventory().getSelectedSlot();
+		int delayTicks = (get("Lunge Swap").get("Swap delay (ms)") + 49) / 50;
+		if (delayTicks > 0) {
+			pendingLungePlayer = player;
+			pendingLungeOriginalSlot = original;
+			pendingLungeSpearSlot = slot;
+			pendingLungeTicks = delayTicks;
+			return true;
+		}
+
+		return performLungeSwap(mc, player, original, slot, lunge);
+	}
+
+	private static int findLungeSpear(ClientPlayerEntity player, RegistryEntry<Enchantment> lunge) {
+		for (int slot = 0; slot < 9; slot++) {
+			ItemStack stack = player.getInventory().getStack(slot);
+			if (stack.get(DataComponentTypes.PIERCING_WEAPON) != null
+					&& EnchantmentHelper.getLevel(lunge, stack) > 0) return slot;
+		}
+		return -1;
+	}
+
+	private static void advancePendingLunge(MinecraftClient mc, ClientPlayerEntity player) {
+		if (pendingLungePlayer == null) return;
+		if (!on("Lunge Swap")
+				|| pendingLungePlayer != player
+				|| mc.currentScreen != null
+				|| mc.interactionManager == null
+				|| mc.getNetworkHandler() == null
+				|| stunAt != 0) {
+			clearPendingLunge();
+			return;
+		}
+
+		if (pendingLungeTicks > 0 && --pendingLungeTicks > 0) return;
+		int original = pendingLungeOriginalSlot;
+		int spearSlot = pendingLungeSpearSlot;
+		clearPendingLunge();
+
+		RegistryEntry<Enchantment> lunge = mc.world.getRegistryManager()
+				.getOrThrow(RegistryKeys.ENCHANTMENT).getOptional(Enchantments.LUNGE).orElse(null);
+		if (lunge != null) performLungeSwap(mc, player, original, spearSlot, lunge);
+	}
+
+	private static boolean performLungeSwap(
+			MinecraftClient mc,
+			ClientPlayerEntity player,
+			int original,
+			int slot,
+			RegistryEntry<Enchantment> lunge) {
+		if (player.getInventory().getSelectedSlot() != original
+				|| slot < 0 || slot > 8
+				|| slot == original
+				|| !on("Lunge Swap")
+				|| stunAt != 0
+				|| player.getAttackCooldownProgress(0.0f) < 1.0f) return false;
+
+		ItemStack spear = player.getInventory().getStack(slot);
+		PiercingWeaponComponent piercing = spear.get(DataComponentTypes.PIERCING_WEAPON);
+		if (piercing == null
+				|| EnchantmentHelper.getLevel(lunge, spear) <= 0
+				|| player.getItemCooldownManager().isCoolingDown(spear)) return false;
+
+		player.getInventory().setSelectedSlot(slot);
+		try {
+			mc.interactionManager.attackWithPiercingWeapon(piercing);
+			player.swingHand(Hand.MAIN_HAND);
+		} finally {
+			player.getInventory().setSelectedSlot(original);
+		}
+		return true;
+	}
+
+	private static void clearPendingLunge() {
+		pendingLungePlayer = null;
+		pendingLungeOriginalSlot = -1;
+		pendingLungeSpearSlot = -1;
+		pendingLungeTicks = 0;
 	}
 
 	private static void performAction(MinecraftClient mc, net.minecraft.client.network.ClientPlayerEntity p, int action) {
