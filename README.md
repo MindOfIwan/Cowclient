@@ -59,22 +59,9 @@ drag Armor HUD, Keystrokes, ItemCounter, and TargetHUD wherever you like.
 Right click a box to put it back where it started. Press **Right Shift**
 to close the editor.
 
-## Double Binds
+## Double Binds/Lunge swap
 
-In the **Binds** tab, "Double Bind 1" through "5" let you fire two actions
-on a single key press. Right click one, set its key, then set **Action 1**
-and **Action 2** to a number:
-
-| Number | Action    |
-|--------|-----------|
-| 0      | Attack    |
-| 1      | Jump      |
-| 2      | Sneak     |
-| 3      | Sprint    |
-| 4      | Use/Place |
-
-For example, Action 1 = 0 and Action 2 = 1 attacks and jumps at the same
-time when you press that bind's key.
+Coming soon!
 
 ## Saving your settings
 
