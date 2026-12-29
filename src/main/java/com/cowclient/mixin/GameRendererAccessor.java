@@ -1,11 +1,11 @@
 package com.cowclient.mixin;
 
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.GameRenderer;
+import net.minecraft.class_4184;
+import net.minecraft.class_757;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(GameRenderer.class)
+@Mixin(class_757.class)
 public interface GameRendererAccessor {
-	@Invoker("getFov") float cowclient$getFov(Camera camera, float tickProgress, boolean changingFov);
+	@Invoker("getFov") float cowclient$getFov(class_4184 camera, float tickProgress, boolean changingFov);
 }
