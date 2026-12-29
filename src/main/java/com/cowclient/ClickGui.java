@@ -245,7 +245,7 @@ public class ClickGui extends Screen {
 	private void renderSettings(DrawContext ctx) {
 		if (editing != null && editing.mobPicker) {
 			ctx.drawText(textRenderer, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
-			ctx.drawCenteredTextWithShadow(textRenderer, "Mobs to show (none picked = all)", left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
+			ctx.drawCenteredTextWithShadow(textRenderer, "Mobs to show (click to toggle)", left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
 			var list = mobTypes();
 			for (int i = 0; i < visible() && scroll + i < list.size(); i++) {
 				var type = list.get(scroll + i);

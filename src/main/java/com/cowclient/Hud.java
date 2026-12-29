@@ -160,7 +160,7 @@ public class Hud {
 				}
 			} else if (e instanceof MobEntity) {
 				String mobId = Registries.ENTITY_TYPE.getId(e.getType()).getPath();
-				if (CowClient.on("ESP") && (CowClient.get("ESP").mobs.isEmpty() || CowClient.get("ESP").mobs.contains(mobId)))
+				if (CowClient.on("ESP") && CowClient.get("ESP").mobs.contains(mobId))
 					box(ctx, min, max, CowClient.get("ESP").get(e instanceof Monster ? "Hostile" : "Passive"));
 			} else if (e instanceof ItemEntity item && CowClient.on("ItemESP")) {
 				box(ctx, min, max, CowClient.get("ItemESP").get("Color"));

@@ -98,27 +98,15 @@ public class CowClient implements ClientModInitializer {
 		add("Keystrokes", "Visuals", "lever", "Shows WASD and clicks");
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Hit delay (ms)", 150, 0, 1000).number("Swap back after (ms)", 150, 50, 600);
-		addActionBind("Hit", 0);
-		addActionBind("Jump", 1);
-		addActionBind("Sneak", 2);
-		addActionBind("Sprint", 3);
-		addActionBind("Use", 4);
 		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
-		get("ESP").mobs.addAll(List.of("zombie", "skeleton", "creeper", "spider", "enderman", "cow", "pig", "sheep", "chicken", "villager"));
 	}
 
 	private static Module add(String n, String t, String i, String d) {
 		Module m = new Module(n, t, i, d, t.equals("ESP") && i.equals("zombie_head"));
 		MODULES.add(m);
 		return m;
-	}
-
-	private static void addActionBind(String name, int action) {
-		Module m = add(name, "Binds", "tripwire_hook", "Each key triggers this action; right-click a key in settings to remove it");
-		m.actionBind = true;
-		m.action = action;
 	}
 
 	/** Custom BlockESP colors, by block id. */
@@ -416,8 +404,9 @@ public class CowClient implements ClientModInitializer {
 				for (String s : in.getProperty(k).split(",")) if (!s.isEmpty()) get(k.substring(5)).mobs.add(s);
 			}
 			if (k.endsWith(".binds")) {
-				Module bm = get(k.substring(0, k.length() - 6));
-				if (bm.actionBind) {
+				String name = k.substring(0, k.length() - 6);
+				Module bm = MODULES.stream().filter(m -> m.name.equals(name)).findFirst().orElse(null);
+				if (bm != null && bm.actionBind) {
 					bm.binds.clear();
 					for (String s : in.getProperty(k).split(",")) if (!s.isEmpty()) {
 						int code = Integer.parseInt(s);
