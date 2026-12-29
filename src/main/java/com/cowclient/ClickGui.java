@@ -49,6 +49,18 @@ public class ClickGui extends Screen {
 		}
 		String key = editing.key < 0 ? "none" : InputUtil.Type.KEYSYM.createFromCode(editing.key).getLocalizedText().getString();
 		rows.add(new Row(editing.name.equals("Zoom") ? "Hold key" : "Toggle key", binding ? "press a key (Del = none)" : key, -1, 0, f -> binding = true, false));
+		if (editing.name.startsWith("Double Bind ")) {
+			for (int i = 0; i < editing.actions.size(); i++) {
+				int idx = i;
+				rows.add(new Row(CowClient.ACTIONS[editing.actions.get(i)], "remove", -1, 0, f -> editing.actions.remove(idx), false));
+			}
+			if (editing.actions.size() < 4) {
+				rows.add(new Row("+ Add action", nextAction(editing), -1, 0, f -> {
+					for (int a = 0; a < CowClient.ACTIONS.length; a++) if (!editing.actions.contains(a)) { editing.actions.add(a); break; }
+				}, false));
+			}
+			return rows;
+		}
 		for (Module.Setting s : editing.settings) {
 			switch (s.type) {
 				case BOOL -> rows.add(new Row(s.name, s.value == 1 ? "ON" : "OFF", -1, 0, f -> s.value = 1 - s.value, false));
@@ -61,6 +73,11 @@ public class ClickGui extends Screen {
 			}
 		}
 		return rows;
+	}
+
+	private String nextAction(Module m) {
+		for (int a = 0; a < CowClient.ACTIONS.length; a++) if (!m.actions.contains(a)) return CowClient.ACTIONS[a];
+		return "";
 	}
 
 	private void channels(List<Row> rows, int color, java.util.function.IntConsumer set) {

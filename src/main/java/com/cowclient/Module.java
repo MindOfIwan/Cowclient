@@ -23,6 +23,7 @@ public class Module {
 	private final String icon;
 	public final List<Setting> settings = new ArrayList<>();
 	public final Set<String> mobs = new LinkedHashSet<>(); // empty = all mobs
+	public final List<Integer> actions = new ArrayList<>(); // for Double Bind modules only
 	public boolean on;
 	public int key = -1, key2 = -1, key3 = -1; // -1 = no key
 	boolean keyDown, key2Down, key3Down;

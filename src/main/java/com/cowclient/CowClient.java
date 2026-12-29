@@ -71,7 +71,7 @@ public class CowClient implements ClientModInitializer {
 	private static int stunSlot = -1, stunTarget = -1;
 	private static boolean stunHit;
 
-	// Double Binds: each fires two actions together the instant its key is pressed
+	// Double Binds: each fires every action in its list together the instant its key is pressed
 	private static final boolean[] doubleBindTrigger = new boolean[5];
 
 	static {
@@ -113,8 +113,7 @@ public class CowClient implements ClientModInitializer {
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Hit delay (ms)", 150, 0, 1000).number("Swap back after (ms)", 150, 50, 600);
 		for (int i = 1; i <= 5; i++) add("Double Bind " + i, "Binds", "tripwire_hook",
-				"Press its key: does both actions below at the same instant (0=Attack, 1=Jump, 2=Sneak, 3=Sprint, 4=Use/Place)")
-				.number("Action 1", 0, 0, 4).number("Action 2", 1, 0, 4);
+				"Press its key: every action added in its settings fires at the same instant (up to 4)");
 		get("MiddleClickFriend").on = true;
 		get("gui").on = true;
 		get("Zoom").key = GLFW.GLFW_KEY_C;
@@ -269,9 +268,7 @@ public class CowClient implements ClientModInitializer {
 
 		for (int i = 0; i < 5; i++) if (doubleBindTrigger[i]) {
 			doubleBindTrigger[i] = false;
-			Module m = get("Double Bind " + (i + 1));
-			performAction(mc, p, m.get("Action 1"));
-			performAction(mc, p, m.get("Action 2"));
+			for (int action : get("Double Bind " + (i + 1)).actions) performAction(mc, p, action);
 		}
 
 		if (on("PearlCatch") && pearlFlying != null && !mc.player.getActiveItem().isOf(Items.WIND_CHARGE)
@@ -342,7 +339,8 @@ public class CowClient implements ClientModInitializer {
 		wheelDelta = 0;
 	}
 
-	/** 0=Attack, 1=Jump, 2=Sneak, 3=Sprint, 4=Use/Place -- used by the Double Bind slots. */
+	public static final String[] ACTIONS = { "Attack", "Jump", "Sneak", "Sprint", "Use/Place" };
+
 	private static void performAction(MinecraftClient mc, net.minecraft.client.network.ClientPlayerEntity p, int action) {
 		switch (action) {
 			case 0 -> {
@@ -374,6 +372,11 @@ public class CowClient implements ClientModInitializer {
 			out.setProperty(m.name + ".key3", String.valueOf(m.key3));
 			for (var s : m.settings) out.setProperty(m.name + "." + s.name, String.valueOf(s.value));
 			if (!m.mobs.isEmpty()) out.setProperty("mobs." + m.name, String.join(",", m.mobs));
+			if (!m.actions.isEmpty()) {
+				StringBuilder sb = new StringBuilder();
+				for (int a : m.actions) sb.append(a).append(',');
+				out.setProperty(m.name + ".actions", sb.toString());
+			}
 			if (m.posX != Integer.MIN_VALUE) { out.setProperty(m.name + ".posX", String.valueOf(m.posX)); out.setProperty(m.name + ".posY", String.valueOf(m.posY)); }
 		}
 		BLOCK_COLORS.forEach((id, c) -> out.setProperty("color." + id, String.valueOf(c)));
@@ -406,6 +409,11 @@ public class CowClient implements ClientModInitializer {
 			if (k.startsWith("mobs.")) {
 				get(k.substring(5)).mobs.clear();
 				for (String s : in.getProperty(k).split(",")) if (!s.isEmpty()) get(k.substring(5)).mobs.add(s);
+			}
+			if (k.endsWith(".actions")) {
+				Module am = get(k.substring(0, k.length() - 8));
+				am.actions.clear();
+				for (String s : in.getProperty(k).split(",")) if (!s.isEmpty()) am.actions.add(Integer.parseInt(s));
 			}
 			if (k.endsWith(".posX")) get(k.substring(0, k.length() - 5)).posX = number(in, k, Integer.MIN_VALUE);
 			if (k.endsWith(".posY")) get(k.substring(0, k.length() - 5)).posY = number(in, k, 0);
