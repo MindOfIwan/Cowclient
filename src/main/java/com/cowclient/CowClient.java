@@ -98,10 +98,6 @@ public class CowClient implements ClientModInitializer {
 		add("Keystrokes", "Visuals", "lever", "Shows WASD and clicks");
 		add("ItemCounter", "Visuals", "golden_apple", "Totems, pearls, apples and crystals left");
 		add("Stun Slam", "Binds", "piston", "While falling, hitting an entity with an axe swaps to your mace and attacks").number("Fall distance", 3, 1, 20).number("Hit delay (ms)", 150, 0, 1000).number("Swap back after (ms)", 150, 50, 600);
-		for (int i = 1; i <= 5; i++) {
-			Module legacy = add("Double Bind " + i, "Binds", "tripwire_hook", "Legacy bind configuration");
-			legacy.hidden = true;
-		}
 		addActionBind("Hit", 0);
 		addActionBind("Jump", 1);
 		addActionBind("Sneak", 2);
@@ -200,7 +196,6 @@ public class CowClient implements ClientModInitializer {
 
 		List<Integer> actionTriggers = new ArrayList<>();
 		for (Module m : MODULES) {
-			if (m.hidden) continue;
 			if (m.actionBind) {
 				Set<Integer> downNow = new HashSet<>();
 				boolean triggered = false;
@@ -387,11 +382,6 @@ public class CowClient implements ClientModInitializer {
 			}
 			for (var s : m.settings) out.setProperty(m.name + "." + s.name, String.valueOf(s.value));
 			if (!m.mobs.isEmpty()) out.setProperty("mobs." + m.name, String.join(",", m.mobs));
-			if (!m.actions.isEmpty()) {
-				StringBuilder sb = new StringBuilder();
-				for (int a : m.actions) sb.append(a).append(',');
-				out.setProperty(m.name + ".actions", sb.toString());
-			}
 			if (m.posX != Integer.MIN_VALUE) { out.setProperty(m.name + ".posX", String.valueOf(m.posX)); out.setProperty(m.name + ".posY", String.valueOf(m.posY)); }
 		}
 		BLOCK_COLORS.forEach((id, c) -> out.setProperty("color." + id, String.valueOf(c)));
@@ -425,11 +415,6 @@ public class CowClient implements ClientModInitializer {
 				get(k.substring(5)).mobs.clear();
 				for (String s : in.getProperty(k).split(",")) if (!s.isEmpty()) get(k.substring(5)).mobs.add(s);
 			}
-			if (k.endsWith(".actions")) {
-				Module am = get(k.substring(0, k.length() - 8));
-				am.actions.clear();
-				for (String s : in.getProperty(k).split(",")) if (!s.isEmpty()) am.actions.add(Integer.parseInt(s));
-			}
 			if (k.endsWith(".binds")) {
 				Module bm = get(k.substring(0, k.length() - 6));
 				if (bm.actionBind) {
@@ -449,32 +434,6 @@ public class CowClient implements ClientModInitializer {
 			BLOCKS.clear();
 			for (String s : in.getProperty("blocks").split(",")) if (!s.isEmpty()) BLOCKS.add(s);
 		}
-		if (migrateLegacyBinds()) save();
-	}
-
-	private static boolean migrateLegacyBinds() {
-		boolean changed = false;
-		Set<Integer> configuredActions = new HashSet<>();
-		for (Module m : MODULES) if (m.actionBind && !m.binds.isEmpty()) configuredActions.add(m.action);
-		for (int i = 1; i <= 5; i++) {
-			Module legacy = get("Double Bind " + i);
-			for (int action : legacy.actions) {
-				Module target = null;
-				for (Module m : MODULES) if (m.actionBind && m.action == action) { target = m; break; }
-				if (target == null || configuredActions.contains(action)) continue;
-				for (int code : new int[] { legacy.key, legacy.key2, legacy.key3 }) {
-					if (code >= 0 && !target.binds.contains(code)) {
-						target.binds.add(code);
-						changed = true;
-					}
-				}
-			}
-			if (!legacy.actions.isEmpty()) {
-				legacy.actions.clear();
-				changed = true;
-			}
-		}
-		return changed;
 	}
 
 	public static void setWheelDelta(double delta) { wheelDelta = delta; }

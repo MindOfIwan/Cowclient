@@ -133,7 +133,7 @@ public class ClickGui extends Screen {
 	}
 
 	private List<Module> modules() {
-		return CowClient.MODULES.stream().filter(m -> m.tab.equals(tab) && !m.hidden).toList();
+		return CowClient.MODULES.stream().filter(m -> m.tab.equals(tab)).toList();
 	}
 
 	@Override
