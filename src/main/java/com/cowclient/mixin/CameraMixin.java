@@ -2,17 +2,17 @@ package com.cowclient.mixin;
 
 import com.cowclient.Freecam;
 import com.cowclient.Hud;
-import net.minecraft.class_243;
-import net.minecraft.class_4184;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.render.Camera;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(class_4184.class)
+@Mixin(Camera.class)
 public abstract class CameraMixin {
-	@Shadow private class_243 pos;
+	@Shadow private Vec3d pos;
 	@Shadow private float yaw;
 	@Shadow private float pitch;
 	@Shadow private boolean thirdPerson;
@@ -24,7 +24,7 @@ public abstract class CameraMixin {
 		if (Freecam.pos != null) {
 			Freecam.move();
 			setRotation(Freecam.yaw, Freecam.pitch);
-			setPos(Freecam.pos.field_1352, Freecam.pos.field_1351, Freecam.pos.field_1350);
+			setPos(Freecam.pos.x, Freecam.pos.y, Freecam.pos.z);
 			thirdPerson = true; // draws your own body
 		}
 		Hud.camPos = pos;

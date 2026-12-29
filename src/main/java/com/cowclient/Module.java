@@ -1,9 +1,9 @@
 package com.cowclient;
 
 import java.util.*;
-import net.minecraft.class_1799;
-import net.minecraft.class_2960;
-import net.minecraft.class_7923;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.Identifier;
+import net.minecraft.registry.Registries;
 
 public class Module {
 	public enum Type { NUMBER, BOOL, COLOR }
@@ -54,7 +54,7 @@ public class Module {
 		return posX == Integer.MIN_VALUE ? new int[] { defaultX, defaultY } : new int[] { posX, posY };
 	}
 
-	public class_1799 icon() {
-		return new class_1799(class_7923.field_41178.method_63535(class_2960.method_60655("minecraft", icon)));
+	public ItemStack icon() {
+		return new ItemStack(Registries.ITEM.get(Identifier.of("minecraft", icon)));
 	}
 }

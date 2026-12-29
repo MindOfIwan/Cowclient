@@ -1,24 +1,24 @@
 package com.cowclient;
 
 import java.util.*;
-import net.minecraft.class_10799;
-import net.minecraft.class_11908;
-import net.minecraft.class_11909;
-import net.minecraft.class_1799;
-import net.minecraft.class_2248;
-import net.minecraft.class_2561;
-import net.minecraft.class_2960;
-import net.minecraft.class_332;
-import net.minecraft.class_342;
-import net.minecraft.class_3675;
-import net.minecraft.class_437;
-import net.minecraft.class_7923;
+import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.gui.Click;
+import net.minecraft.item.ItemStack;
+import net.minecraft.block.Block;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.registry.Registries;
 import org.lwjgl.glfw.GLFW;
 
-public class ClickGui extends class_437 {
+public class ClickGui extends Screen {
 	private static final String[] TABS = { "Combat", "ESP", "Visuals", "Player", "Optimize", "Binds", "Blocks", "Friends" };
 	private static final String[] ICONS = { "iron_sword", "ender_eye", "painting", "leather_boots", "end_crystal", "tripwire_hook", "grass_block", "cake" };
-	private static final class_2960 COW = class_2960.method_60655("cowclient", "textures/cow.png");
+	private static final Identifier COW = Identifier.of("cowclient", "textures/cow.png");
 	private static final int W = 400, H = 252, SIDE = 92;
 	private static String friendName = "";
 	private static String tab = "Combat", search = "";
@@ -39,7 +39,7 @@ public class ClickGui extends class_437 {
 
 	private void open(Module m, String block) {
 		editing = m; editingBlock = block; expanded = null; binding = false; actionBinding = false; actionBindingIndex = -1; scroll = 0;
-		method_41843();
+		clearAndInit();
 	}
 
 	private List<Row> rows() {
@@ -59,7 +59,7 @@ public class ClickGui extends class_437 {
 					? "press a key or click" : "click to add", -1, 0, f -> { }, false));
 			return rows;
 		}
-		String key = editing.key < 0 ? "none" : class_3675.class_307.field_1668.method_1447(editing.key).method_27445().getString();
+		String key = editing.key < 0 ? "none" : InputUtil.Type.KEYSYM.createFromCode(editing.key).getLocalizedText().getString();
 		rows.add(new Row(editing.name.equals("Zoom") ? "Hold key" : "Toggle key", binding ? "press a key (Del = none)" : key, -1, 0, f -> binding = true, false));
 		for (Module.Setting s : editing.settings) {
 			switch (s.type) {
@@ -90,45 +90,45 @@ public class ClickGui extends class_437 {
 	}
 
 	@Override
-	public boolean method_25403(class_11909 click, double dx, double dy) {
-		if (dragging == null) return super.method_25403(click, dx, dy);
-		apply(dragging, click.comp_4798());
+	public boolean mouseDragged(Click click, double dx, double dy) {
+		if (dragging == null) return super.mouseDragged(click, dx, dy);
+		apply(dragging, click.x());
 		// rebuild so the next color channel change starts from the new color
 		for (Row r : rows()) if (r.label.equals(dragging.label)) dragging = r;
 		return true;
 	}
 
 	@Override
-	public boolean method_25406(class_11909 click) {
+	public boolean mouseReleased(Click click) {
 		dragging = null;
-		return super.method_25406(click);
+		return super.mouseReleased(click);
 	}
 
-	ClickGui() { super(class_2561.method_43470("CowClient")); }
+	ClickGui() { super(Text.literal("CowClient")); }
 
 	@Override
-	protected void method_25426() {
-		left = (field_22789 - W) / 2;
-		top = (field_22790 - H) / 2;
+	protected void init() {
+		left = (width - W) / 2;
+		top = (height - H) / 2;
 		if (!inSettings() && tab.equals("Blocks")) field(left + SIDE + 6, top + 32, W - SIDE - 14, search, "Search all blocks...", t -> { search = t; scroll = 0; });
 		if (!inSettings() && tab.equals("Friends")) field(left + SIDE + 6, top + 32, W - SIDE - 14, friendName, "Type a name, press Enter", t -> friendName = t);
 		if (editing != null && editing.name.equals("NameProtect")) field(left + SIDE + 6, top + H - 24, W - SIDE - 14, CowClient.fakeName, "Fake name", t -> { CowClient.fakeName = t; CowClient.save(); });
 	}
 
 	private void field(int x, int y, int w, String value, String hint, java.util.function.Consumer<String> change) {
-		class_342 f = new class_342(field_22793, x, y, w, 16, class_2561.method_43470(hint));
-		f.method_1880(32);
-		f.method_1852(value);
-		f.method_47404(class_2561.method_43470(hint));
-		f.method_1863(change);
-		method_37063(f);
+		TextFieldWidget f = new TextFieldWidget(textRenderer, x, y, w, 16, Text.literal(hint));
+		f.setMaxLength(32);
+		f.setText(value);
+		f.setPlaceholder(Text.literal(hint));
+		f.setChangedListener(change);
+		addDrawableChild(f);
 	}
 
-	private List<class_2248> matches() {
+	private List<Block> matches() {
 		String q = search.toLowerCase(Locale.ROOT).trim().replace(' ', '_');
-		return class_7923.field_41175.method_10220()
-				.filter(b -> !b.method_9564().method_26215() && class_7923.field_41175.method_10221(b).toString().contains(q))
-				.sorted(Comparator.comparing((class_2248 b) -> !CowClient.BLOCKS.contains(class_7923.field_41175.method_10221(b).toString())))
+		return Registries.BLOCK.stream()
+				.filter(b -> !b.getDefaultState().isAir() && Registries.BLOCK.getId(b).toString().contains(q))
+				.sorted(Comparator.comparing((Block b) -> !CowClient.BLOCKS.contains(Registries.BLOCK.getId(b).toString())))
 				.toList();
 	}
 
@@ -137,34 +137,34 @@ public class ClickGui extends class_437 {
 	}
 
 	@Override
-	public void method_25420(class_332 ctx, int mx, int my, float delta) {
-		ctx.method_25296(0, 0, field_22789, field_22790, 0x90000000, 0xC0100818);
+	public void renderBackground(DrawContext ctx, int mx, int my, float delta) {
+		ctx.fillGradient(0, 0, width, height, 0x90000000, 0xC0100818);
 		round(ctx, left - 1, top - 1, W + 2, H + 2, CowClient.accent());
 		round(ctx, left, top, W, H, 0xFA121217);
-		ctx.method_25294(left, top + 1, left + SIDE, top + H - 1, 0xFF191920);
-		ctx.method_25290(class_10799.field_56883, COW, left + 1, top + 1, 0, 0, SIDE - 1, 24, 320, 24);
+		ctx.fill(left, top + 1, left + SIDE, top + H - 1, 0xFF191920);
+		ctx.drawTexture(RenderPipelines.GUI_TEXTURED, COW, left + 1, top + 1, 0, 0, SIDE - 1, 24, 320, 24);
 		round(ctx, left + 10, top + 6, 72, 15, 0xF0121217);
-		ctx.method_25300(field_22793, "CowClient", left + 46, top + 10, CowClient.accent());
+		ctx.drawCenteredTextWithShadow(textRenderer, "CowClient", left + 46, top + 10, CowClient.accent());
 	}
 
-	private static void round(class_332 ctx, int x, int y, int w, int h, int color) {
-		ctx.method_25294(x + 2, y, x + w - 2, y + 1, color);
-		ctx.method_25294(x + 1, y + 1, x + w - 1, y + 2, color);
-		ctx.method_25294(x, y + 2, x + w, y + h - 2, color);
-		ctx.method_25294(x + 1, y + h - 2, x + w - 1, y + h - 1, color);
-		ctx.method_25294(x + 2, y + h - 1, x + w - 2, y + h, color);
+	private static void round(DrawContext ctx, int x, int y, int w, int h, int color) {
+		ctx.fill(x + 2, y, x + w - 2, y + 1, color);
+		ctx.fill(x + 1, y + 1, x + w - 1, y + 2, color);
+		ctx.fill(x, y + 2, x + w, y + h - 2, color);
+		ctx.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, color);
+		ctx.fill(x + 2, y + h - 1, x + w - 2, y + h, color);
 	}
 
-	private class_1799 item(String id) {
-		return new class_1799(class_7923.field_41178.method_63535(class_2960.method_60655("minecraft", id)));
+	private ItemStack item(String id) {
+		return new ItemStack(Registries.ITEM.get(Identifier.of("minecraft", id)));
 	}
 
 	/** Saved friends first, then players near you. */
 	private List<String> people() {
 		List<String> names = new ArrayList<>(CowClient.FRIENDS);
-		if (field_22787.field_1687 != null) for (var p : field_22787.field_1687.method_18456()) {
-			String n = p.method_5477().getString();
-			if (p != field_22787.field_1724 && !CowClient.isFriend(n)) names.add(n);
+		if (client.world != null) for (var p : client.world.getPlayers()) {
+			String n = p.getName().getString();
+			if (p != client.player && !CowClient.isFriend(n)) names.add(n);
 		}
 		return names;
 	}
@@ -174,35 +174,35 @@ public class ClickGui extends class_437 {
 	private int listTop() { return top + 54; }
 
 	@Override
-	public void method_25394(class_332 ctx, int mx, int my, float delta) {
+	public void render(DrawContext ctx, int mx, int my, float delta) {
 		for (int i = 0; i < TABS.length; i++) {
 			int y = top + 30 + i * 31;
 			boolean active = TABS[i].equals(tab);
 			boolean hover = mx >= left && mx < left + SIDE && my >= y && my < y + 28;
 			if (active || hover) round(ctx, left + 4, y, SIDE - 8, 28, active ? 0xFF2E2E3A : 0xFF23232C);
-			if (active) ctx.method_25294(left + 4, y + 5, left + 6, y + 23, CowClient.accent());
-			ctx.method_51427(item(ICONS[i]), left + 10, y + 6);
-			ctx.method_51433(field_22793, TABS[i], left + 31, y + 10, active ? 0xFFFFFFFF : 0xFF9999A5, false);
+			if (active) ctx.fill(left + 4, y + 5, left + 6, y + 23, CowClient.accent());
+			ctx.drawItem(item(ICONS[i]), left + 10, y + 6);
+			ctx.drawText(textRenderer, TABS[i], left + 31, y + 10, active ? 0xFFFFFFFF : 0xFF9999A5, false);
 		}
 		if (inSettings()) {
 			renderSettings(ctx);
-			super.method_25394(ctx, mx, my, delta);
+			super.render(ctx, mx, my, delta);
 			return;
 		}
-		ctx.method_51433(field_22793, tab, left + SIDE + 8, top + 11, 0xFFFFFFFF, true);
-		ctx.method_51433(field_22793, "Right click = settings", left + W - 120, top + 11, 0xFF666670, false);
+		ctx.drawText(textRenderer, tab, left + SIDE + 8, top + 11, 0xFFFFFFFF, true);
+		ctx.drawText(textRenderer, "Right click = settings", left + W - 120, top + 11, 0xFF666670, false);
 		String tip = null;
 		if (tab.equals("Blocks")) {
-			List<class_2248> list = matches();
+			List<Block> list = matches();
 			for (int i = 0; i < 9 && scroll + i < list.size(); i++) {
-				class_2248 b = list.get(scroll + i);
-				String id = class_7923.field_41175.method_10221(b).toString();
+				Block b = list.get(scroll + i);
+				String id = Registries.BLOCK.getId(b).toString();
 				int y = listTop() + i * 21;
 				boolean picked = CowClient.BLOCKS.contains(id);
 				round(ctx, left + SIDE + 6, y, W - SIDE - 14, 19, picked ? 0xFF28402C : 0xFF202029);
-				ctx.method_51427(new class_1799(b.method_8389()), left + SIDE + 10, y + 1);
-				ctx.method_51439(field_22793, b.method_9518(), left + SIDE + 32, y + 5, 0xFFFFFFFF, false);
-				if (picked) ctx.method_25294(left + W - 26, y + 4, left + W - 15, y + 15, CowClient.blockColor(id));
+				ctx.drawItem(new ItemStack(b.asItem()), left + SIDE + 10, y + 1);
+				ctx.drawText(textRenderer, b.getName(), left + SIDE + 32, y + 5, 0xFFFFFFFF, false);
+				if (picked) ctx.fill(left + W - 26, y + 4, left + W - 15, y + 15, CowClient.blockColor(id));
 			}
 		} else if (tab.equals("Friends")) {
 			List<String> list = people();
@@ -211,9 +211,9 @@ public class ClickGui extends class_437 {
 				int y = listTop() + i * 21;
 				boolean friend = CowClient.isFriend(n);
 				round(ctx, left + SIDE + 6, y, W - SIDE - 14, 19, friend ? 0xFF28402C : 0xFF202029);
-				ctx.method_51427(item(friend ? "cake" : "player_head"), left + SIDE + 10, y + 1);
-				ctx.method_51433(field_22793, n, left + SIDE + 32, y + 5, 0xFFFFFFFF, false);
-				ctx.method_51433(field_22793, friend ? "remove" : "add", left + W - 50, y + 5, 0xFFAAAAB5, false);
+				ctx.drawItem(item(friend ? "cake" : "player_head"), left + SIDE + 10, y + 1);
+				ctx.drawText(textRenderer, n, left + SIDE + 32, y + 5, 0xFFFFFFFF, false);
+				ctx.drawText(textRenderer, friend ? "remove" : "add", left + W - 50, y + 5, 0xFFAAAAB5, false);
 			}
 		} else {
 			List<Module> list = modules();
@@ -223,63 +223,63 @@ public class ClickGui extends class_437 {
 				boolean hover = mx >= x && mx < x + 147 && my >= y && my < y + 28;
 				boolean active = m.actionBind ? !m.binds.isEmpty() : m.on;
 				round(ctx, x, y, 147, 28, active ? 0xFF33333F : hover ? 0xFF282831 : 0xFF202029);
-				ctx.method_25294(x, y + 5, x + 2, y + 23, active ? CowClient.accent() : 0xFF44444C);
-				ctx.method_51427(m.icon(), x + 7, y + 6);
-				ctx.method_51433(field_22793, field_22793.method_27523(m.name, 92), x + 27, y + 10, active ? 0xFFFFFFFF : 0xFF9999A5, true);
+				ctx.fill(x, y + 5, x + 2, y + 23, active ? CowClient.accent() : 0xFF44444C);
+				ctx.drawItem(m.icon(), x + 7, y + 6);
+				ctx.drawText(textRenderer, textRenderer.trimToWidth(m.name, 92), x + 27, y + 10, active ? 0xFFFFFFFF : 0xFF9999A5, true);
 				round(ctx, x + 123, y + 9, 19, 10, active ? CowClient.accent() : 0xFF0D0D11);
 				round(ctx, x + (active ? 133 : 124), y + 10, 8, 8, 0xFFFFFFFF);
 				if (hover) tip = m.info;
 			}
 		}
-		super.method_25394(ctx, mx, my, delta);
-		if (tip != null) ctx.method_51438(field_22793, class_2561.method_43470(tip), mx, my);
+		super.render(ctx, mx, my, delta);
+		if (tip != null) ctx.drawTooltip(textRenderer, Text.literal(tip), mx, my);
 	}
 
-	private List<net.minecraft.class_1299<?>> mobTypes() {
-		return net.minecraft.class_7923.field_41177.method_10220()
-				.filter(t -> net.minecraft.class_1308.class.isAssignableFrom(t.method_31794()))
-				.sorted(Comparator.comparing(t -> net.minecraft.class_7923.field_41177.method_10221(t).method_12832()))
+	private List<net.minecraft.entity.EntityType<?>> mobTypes() {
+		return net.minecraft.registry.Registries.ENTITY_TYPE.stream()
+				.filter(t -> net.minecraft.entity.mob.MobEntity.class.isAssignableFrom(t.getBaseClass()))
+				.sorted(Comparator.comparing(t -> net.minecraft.registry.Registries.ENTITY_TYPE.getId(t).getPath()))
 				.toList();
 	}
 
-	private void renderSettings(class_332 ctx) {
+	private void renderSettings(DrawContext ctx) {
 		if (editing != null && editing.mobPicker) {
-			ctx.method_51433(field_22793, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
-			ctx.method_25300(field_22793, "Mobs to show (none picked = all)", left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
+			ctx.drawText(textRenderer, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
+			ctx.drawCenteredTextWithShadow(textRenderer, "Mobs to show (none picked = all)", left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
 			var list = mobTypes();
 			for (int i = 0; i < visible() && scroll + i < list.size(); i++) {
 				var type = list.get(scroll + i);
-				String id = net.minecraft.class_7923.field_41177.method_10221(type).method_12832();
+				String id = net.minecraft.registry.Registries.ENTITY_TYPE.getId(type).getPath();
 				int x = left + SIDE + 6, y = top + 30 + i * 21;
 				boolean picked = editing.mobs.contains(id);
 				round(ctx, x, y, W - SIDE - 14, 19, picked ? 0xFF28402C : 0xFF202029);
-				ctx.method_51433(field_22793, id, x + 6, y + 5, 0xFFFFFFFF, false);
-				if (picked) ctx.method_51433(field_22793, "ON", left + W - 30, y + 5, 0xFF60FF80, false);
+				ctx.drawText(textRenderer, id, x + 6, y + 5, 0xFFFFFFFF, false);
+				if (picked) ctx.drawText(textRenderer, "ON", left + W - 30, y + 5, 0xFF60FF80, false);
 			}
 			return;
 		}
 
-		String title = editing != null ? editing.name : class_7923.field_41175.method_63535(class_2960.method_60654(editingBlock)).method_9518().getString();
-		ctx.method_51433(field_22793, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
-		ctx.method_25300(field_22793, title, left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
+		String title = editing != null ? editing.name : Registries.BLOCK.get(Identifier.of(editingBlock)).getName().getString();
+		ctx.drawText(textRenderer, "< Back", left + SIDE + 8, top + 11, 0xFFAAAAAA, false);
+		ctx.drawCenteredTextWithShadow(textRenderer, title, left + SIDE + (W - SIDE) / 2, top + 11, CowClient.accent());
 		List<Row> rows = rows();
 		for (int i = 0; i < visible() && scroll + i < rows.size(); i++) {
 			Row r = rows.get(scroll + i);
 			int x = left + SIDE + 6, y = top + 30 + i * 21;
 			round(ctx, x, y, W - SIDE - 14, 19, 0xFF202029);
-			if (r.fill >= 0) ctx.method_25294(x + 2, y + 16, x + 2 + (int) ((W - SIDE - 18) * r.fill), y + 18, CowClient.accent());
-			ctx.method_51433(field_22793, r.label, x + 6, y + 5, 0xFFFFFFFF, false);
+			if (r.fill >= 0) ctx.fill(x + 2, y + 16, x + 2 + (int) ((W - SIDE - 18) * r.fill), y + 18, CowClient.accent());
+			ctx.drawText(textRenderer, r.label, x + 6, y + 5, 0xFFFFFFFF, false);
 			int right = left + W - 14;
-			if (r.swatch != 0) { ctx.method_25294(right - 12, y + 4, right, y + 15, r.swatch); right -= 18; }
-			ctx.method_51433(field_22793, r.value, right - field_22793.method_1727(r.value), y + 5, 0xFFAAAAAA, false);
+			if (r.swatch != 0) { ctx.fill(right - 12, y + 4, right, y + 15, r.swatch); right -= 18; }
+			ctx.drawText(textRenderer, r.value, right - textRenderer.getWidth(r.value), y + 5, 0xFFAAAAAA, false);
 		}
 	}
 
 	private int visible() { return editing != null && editing.name.equals("NameProtect") ? 8 : 10; }
 
 	@Override
-	public boolean method_25402(class_11909 click, boolean doubled) {
-		double mx = click.comp_4798(), my = click.comp_4799();
+	public boolean mouseClicked(Click click, boolean doubled) {
+		double mx = click.x(), my = click.y();
 		for (int i = 0; i < TABS.length; i++) {
 			int y = top + 30 + i * 31;
 			if (mx >= left && mx < left + SIDE && my >= y && my < y + 28) {
@@ -293,14 +293,14 @@ public class ClickGui extends class_437 {
 			var list = mobTypes();
 			int i = (int) Math.floor((my - top - 30) / 21);
 			if (inContent && i >= 0 && i < visible() && scroll + i < list.size()) {
-				String id = net.minecraft.class_7923.field_41177.method_10221(list.get(scroll + i)).method_12832();
+				String id = net.minecraft.registry.Registries.ENTITY_TYPE.getId(list.get(scroll + i)).getPath();
 				if (!editing.mobs.remove(id)) editing.mobs.add(id);
 				CowClient.save();
 			}
 			return true;
 		}
 		if (actionBinding && editing != null && editing.actionBind) {
-			int button = click.method_74245();
+			int button = click.button();
 			if (button >= 0) setActionBind(1000 + button);
 			CowClient.save();
 			return true;
@@ -313,14 +313,14 @@ public class ClickGui extends class_437 {
 				if (editing != null && editing.actionBind) {
 					int bindIndex = scroll + i;
 					if (bindIndex < editing.binds.size()) {
-						if (click.method_74245() == 1) {
+						if (click.button() == 1) {
 							editing.binds.remove(bindIndex);
 							editing.bindsDown.removeIf(code -> !editing.binds.contains(code));
 						} else {
 							actionBinding = true;
 							actionBindingIndex = bindIndex;
 						}
-					} else if (click.method_74245() != 1) {
+					} else if (click.button() != 1) {
 						actionBinding = true;
 						actionBindingIndex = -1;
 					}
@@ -340,10 +340,10 @@ public class ClickGui extends class_437 {
 					if (scroll + row < list.size()) CowClient.toggleFriend(list.get(scroll + row));
 					return true;
 				}
-				List<class_2248> list = matches();
+				List<Block> list = matches();
 				if (scroll + row >= list.size()) return true;
-				String id = class_7923.field_41175.method_10221(list.get(scroll + row)).toString();
-				if (click.method_74245() == 1) {
+				String id = Registries.BLOCK.getId(list.get(scroll + row)).toString();
+				if (click.button() == 1) {
 					CowClient.BLOCKS.add(id);
 					CowClient.save();
 					open(null, id);
@@ -361,18 +361,18 @@ public class ClickGui extends class_437 {
 			for (int i = 0; i < list.size(); i++) {
 				int x = cardX(i), y = cardY(i);
 				if (mx >= x && mx < x + 147 && my >= y && my < y + 28) {
-					if (list.get(i).name.equals("HUD Editor")) { field_22787.method_1507(new HudEditorScreen()); return true; }
-					if (click.method_74245() == 1 || list.get(i).actionBind) open(list.get(i), null);
+					if (list.get(i).name.equals("HUD Editor")) { client.setScreen(new HudEditorScreen()); return true; }
+					if (click.button() == 1 || list.get(i).actionBind) open(list.get(i), null);
 					else CowClient.toggle(list.get(i));
 					return true;
 				}
 			}
 		}
-		return super.method_25402(click, doubled);
+		return super.mouseClicked(click, doubled);
 	}
 
 	@Override
-	public boolean method_25401(double mx, double my, double h, double v) {
+	public boolean mouseScrolled(double mx, double my, double h, double v) {
 		int step = (int) Math.signum(v);
 		int max = inSettings() && editing != null && editing.mobPicker ? mobTypes().size() - visible()
 				: inSettings() ? rows().size() - visible() : tab.equals("Blocks") ? matches().size() - 9
@@ -382,9 +382,9 @@ public class ClickGui extends class_437 {
 	}
 
 	@Override
-	public boolean method_25404(class_11908 input) {
+	public boolean keyPressed(KeyInput input) {
 		if (actionBinding && editing != null && editing.actionBind) {
-			int k = input.comp_4795();
+			int k = input.key();
 			if (k == GLFW.GLFW_KEY_DELETE) removeActionBind();
 			else if (k != GLFW.GLFW_KEY_ESCAPE && k != GLFW.GLFW_KEY_RIGHT_SHIFT) setActionBind(k);
 			actionBinding = false;
@@ -393,21 +393,21 @@ public class ClickGui extends class_437 {
 			return true;
 		}
 		if (binding) {
-			int k = input.comp_4795();
+			int k = input.key();
 			editing.key = k == GLFW.GLFW_KEY_DELETE || k == GLFW.GLFW_KEY_ESCAPE || k == GLFW.GLFW_KEY_RIGHT_SHIFT ? -1 : k;
 			editing.keyDown = true;
 			binding = false;
 			CowClient.save();
 			return true;
 		}
-		if (input.comp_4795() == GLFW.GLFW_KEY_RIGHT_SHIFT) { method_25419(); return true; }
-		if (tab.equals("Friends") && !inSettings() && input.comp_4795() == GLFW.GLFW_KEY_ENTER && !friendName.isBlank()) {
+		if (input.key() == GLFW.GLFW_KEY_RIGHT_SHIFT) { close(); return true; }
+		if (tab.equals("Friends") && !inSettings() && input.key() == GLFW.GLFW_KEY_ENTER && !friendName.isBlank()) {
 			if (!CowClient.isFriend(friendName.trim())) CowClient.toggleFriend(friendName.trim());
 			friendName = "";
-			method_41843();
+			clearAndInit();
 			return true;
 		}
-		return super.method_25404(input);
+		return super.keyPressed(input);
 	}
 
 	private void setActionBind(int code) {
@@ -431,5 +431,5 @@ public class ClickGui extends class_437 {
 	}
 
 	@Override
-	public boolean method_25421() { return false; }
+	public boolean shouldPause() { return false; }
 }

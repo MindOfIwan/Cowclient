@@ -12,26 +12,26 @@ import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.class_1268;
-import net.minecraft.class_1269;
-import net.minecraft.class_1293;
-import net.minecraft.class_1294;
-import net.minecraft.class_1309;
-import net.minecraft.class_1511;
-import net.minecraft.class_1657;
-import net.minecraft.class_1684;
-import net.minecraft.class_1713;
-import net.minecraft.class_1802;
-import net.minecraft.class_239;
-import net.minecraft.class_2561;
-import net.minecraft.class_2680;
-import net.minecraft.class_2960;
-import net.minecraft.class_310;
-import net.minecraft.class_3489;
-import net.minecraft.class_3675;
-import net.minecraft.class_3965;
-import net.minecraft.class_3966;
-import net.minecraft.class_7923;
+import net.minecraft.util.Hand;
+import net.minecraft.util.ActionResult;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.decoration.EndCrystalEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
+import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.item.Items;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.text.Text;
+import net.minecraft.block.BlockState;
+import net.minecraft.util.Identifier;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.registry.Registries;
 import org.lwjgl.glfw.GLFW;
 
 public class CowClient implements ClientModInitializer {
@@ -51,7 +51,7 @@ public class CowClient implements ClientModInitializer {
 
 	public static String fakeName = "CowUser";
 	private static long lastAttack, lastTotemCheck, lastPlace, pearlLanded;
-	private static class_1684 pearlFlying;
+	private static EnderPearlEntity pearlFlying;
 	private static boolean shiftWasDown, gaveNightVision;
 	private static double wheelDelta;
 
@@ -139,7 +139,7 @@ public class CowClient implements ClientModInitializer {
 		if (id.contains("lapis")) return 0xFF4070FF;
 		if (id.contains("debris")) return 0xFFFF7030;
 		if (id.contains("copper")) return 0xFFFF9050;
-		int map = class_7923.field_41175.method_63535(class_2960.method_60654(id)).method_26403().field_16011;
+		int map = Registries.BLOCK.get(Identifier.of(id)).getDefaultMapColor().color;
 		// mix with white so dark blocks stay visible
 		return 0xFF000000 | (((map >> 1) & 0x7F7F7F) + 0x7F7F7F);
 	}
@@ -166,36 +166,36 @@ public class CowClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		load();
-		ResourceManagerHelper.registerBuiltinResourcePack(class_2960.method_60655("cowclient", "cowpvp"),
+		ResourceManagerHelper.registerBuiltinResourcePack(Identifier.of("cowclient", "cowpvp"),
 				FabricLoader.getInstance().getModContainer("cowclient").orElseThrow(),
-				class_2561.method_43470("CowClient PvP textures"), ResourcePackActivationType.NORMAL);
+				Text.literal("CowClient PvP textures"), ResourcePackActivationType.NORMAL);
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
 			// with weakness the hit may not break it, so leave the crystal alone
-			if (world.method_8608() && on("CrystalOptimizer") && entity instanceof class_1511
-					&& !player.method_6059(class_1294.field_5911)) entity.method_31472();
-			if (world.method_8608()) {
+			if (world.isClient() && on("CrystalOptimizer") && entity instanceof EndCrystalEntity
+					&& !player.hasStatusEffect(StatusEffects.WEAKNESS)) entity.discard();
+			if (world.isClient()) {
 				lastHit = System.currentTimeMillis();
-				if (on("Stun Slam") && player.field_6017 >= get("Stun Slam").get("Fall distance")
-						&& player.method_6047().method_31573(class_3489.field_42612) && stunAt == 0) {
-					for (int i = 0; i < 9; i++) if (player.method_31548().method_5438(i).method_31574(class_1802.field_49814)) {
-						stunSlot = player.method_31548().method_67532();
-						player.method_31548().method_61496(i);
-						stunTarget = entity.method_5628();
+				if (on("Stun Slam") && player.fallDistance >= get("Stun Slam").get("Fall distance")
+						&& player.getMainHandStack().isIn(ItemTags.AXES) && stunAt == 0) {
+					for (int i = 0; i < 9; i++) if (player.getInventory().getStack(i).isOf(Items.MACE)) {
+						stunSlot = player.getInventory().getSelectedSlot();
+						player.getInventory().setSelectedSlot(i);
+						stunTarget = entity.getId();
 						stunAt = System.currentTimeMillis();
 						break;
 					}
 				}
 			}
-			return class_1269.field_5811;
+			return ActionResult.PASS;
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(CowClient::tick);
-		HudElementRegistry.addLast(class_2960.method_60655("cowclient", "hud"),
-				(context, counter) -> Hud.render(context, counter.method_60637(false)));
+		HudElementRegistry.addLast(Identifier.of("cowclient", "hud"),
+				(context, counter) -> Hud.render(context, counter.getTickProgress(false)));
 	}
 
-	private static void tick(class_310 mc) {
-		boolean shift = class_3675.method_15987(mc.method_22683(), GLFW.GLFW_KEY_RIGHT_SHIFT);
-		if (shift && !shiftWasDown && mc.field_1755 == null) mc.method_1507(new ClickGui());
+	private static void tick(MinecraftClient mc) {
+		boolean shift = InputUtil.isKeyPressed(mc.getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
+		if (shift && !shiftWasDown && mc.currentScreen == null) mc.setScreen(new ClickGui());
 		shiftWasDown = shift;
 
 		List<Integer> actionTriggers = new ArrayList<>();
@@ -217,14 +217,14 @@ public class CowClient implements ClientModInitializer {
 				}
 				m.bindsDown.clear();
 				m.bindsDown.addAll(downNow);
-				if (mc.field_1755 == null && mc.field_1724 != null && triggered && !handledByGame)
+				if (mc.currentScreen == null && mc.player != null && triggered && !handledByGame)
 					actionTriggers.add(m.action);
 				continue;
 			}
 			boolean down = bindingPressed(m, 1, mc);
 			boolean down2 = bindingPressed(m, 2, mc);
 			boolean down3 = bindingPressed(m, 3, mc);
-			boolean ready = mc.field_1755 == null && mc.field_1724 != null;
+			boolean ready = mc.currentScreen == null && mc.player != null;
 			boolean quick = !m.name.equals("Zoom");
 			if (ready && quick) {
 				if (down && !m.keyDown) toggle(m);
@@ -234,90 +234,90 @@ public class CowClient implements ClientModInitializer {
 			m.keyDown = down; m.key2Down = down2; m.key3Down = down3;
 		}
 
-		if (mc.field_1724 == null || mc.field_1687 == null || mc.field_1761 == null) {
+		if (mc.player == null || mc.world == null || mc.interactionManager == null) {
 			if (on("Freecam")) { get("Freecam").on = false; Freecam.set(false); }
 			Hud.clear();
 			return;
 		}
-		var p = mc.field_1724;
+		var p = mc.player;
 		for (int action : actionTriggers) performAction(mc, p, action);
-		if (on("AutoRespawn") && p.method_29504()) p.method_7331();
+		if (on("AutoRespawn") && p.isDead()) p.requestRespawn();
 		Freecam.tick();
 		Hud.scan(mc);
 		if (on("PearlCatch")) {
-			var found = mc.field_1687.method_8390(class_1684.class, p.method_5829().method_1014(64), e -> e.method_24921() == p);
+			var found = mc.world.getEntitiesByClass(EnderPearlEntity.class, p.getBoundingBox().expand(64), e -> e.getOwner() == p);
 			if (!found.isEmpty()) pearlFlying = found.get(0);
 			else if (pearlFlying != null) { pearlLanded = System.currentTimeMillis(); pearlFlying = null; }
 		}
 
 		if (on("Fullbright")) {
-			p.method_6092(new class_1293(class_1294.field_5925, 400, 0, false, false, false));
+			p.addStatusEffect(new StatusEffectInstance(StatusEffects.NIGHT_VISION, 400, 0, false, false, false));
 			gaveNightVision = true;
 		} else if (gaveNightVision) {
-			p.method_6016(class_1294.field_5925);
+			p.removeStatusEffect(StatusEffects.NIGHT_VISION);
 			gaveNightVision = false;
 		}
 
-		if (mc.field_1755 != null || on("Freecam")) return;
+		if (mc.currentScreen != null || on("Freecam")) return;
 
-		boolean middle = mc.field_1690.field_1871.method_1434();
-		if (middle && !middleWasDown && on("MiddleClickFriend") && mc.field_1765 instanceof class_3966 look
-				&& look.method_17782() instanceof class_1657 other) toggleFriend(other.method_5477().getString());
+		boolean middle = mc.options.pickItemKey.isPressed();
+		if (middle && !middleWasDown && on("MiddleClickFriend") && mc.crosshairTarget instanceof EntityHitResult look
+				&& look.getEntity() instanceof PlayerEntity other) toggleFriend(other.getName().getString());
 		middleWasDown = middle;
 
 		if (on("NoMissDelay")) ((ClientAccessor) mc).cowclient$setAttackCooldown(0);
 		if (on("NoJumpDelay")) ((LivingAccessor) p).cowclient$setJumpingCooldown(0);
-		if (on("FastCrystal") && p.method_6047().method_31574(class_1802.field_8301)) ((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
+		if (on("FastCrystal") && p.getMainHandStack().isOf(Items.END_CRYSTAL)) ((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
 
 		if (stunTarget >= 0 && !stunHit && System.currentTimeMillis() - stunAt >= get("Stun Slam").get("Hit delay (ms)")) {
-			var target = mc.field_1687.method_8469(stunTarget);
-			if (target instanceof class_1309 living) {
-				mc.field_1761.method_2918(p, living);
-				p.method_6104(class_1268.field_5808);
+			var target = mc.world.getEntityById(stunTarget);
+			if (target instanceof LivingEntity living) {
+				mc.interactionManager.attackEntity(p, living);
+				p.swingHand(Hand.MAIN_HAND);
 			}
 			stunHit = true;
 			stunHitAt = System.currentTimeMillis();
 		}
 		if (stunHit && System.currentTimeMillis() - stunHitAt >= get("Stun Slam").get("Swap back after (ms)")) {
-			if (stunSlot >= 0) p.method_31548().method_61496(stunSlot);
+			if (stunSlot >= 0) p.getInventory().setSelectedSlot(stunSlot);
 			stunAt = 0; stunTarget = -1; stunSlot = -1; stunHit = false;
 		}
 
-		if (on("PearlCatch") && pearlFlying != null && !mc.field_1724.method_6030().method_31574(class_1802.field_49098)
+		if (on("PearlCatch") && pearlFlying != null && !mc.player.getActiveItem().isOf(Items.WIND_CHARGE)
 				&& System.currentTimeMillis() - pearlLanded >= get("PearlCatch").get("Delay (ms)") && pearlLanded > 0) {
-			for (int i = 0; i < 9; i++) if (p.method_31548().method_5438(i).method_31574(class_1802.field_49098)) {
-				p.method_31548().method_61496(i);
-				mc.field_1761.method_2919(p, class_1268.field_5808);
-				p.method_6104(class_1268.field_5808);
+			for (int i = 0; i < 9; i++) if (p.getInventory().getStack(i).isOf(Items.WIND_CHARGE)) {
+				p.getInventory().setSelectedSlot(i);
+				mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
+				p.swingHand(Hand.MAIN_HAND);
 				pearlFlying = null; pearlLanded = 0;
 				break;
 			}
 		}
 
-		if (on("ShieldBreaker") && mc.field_1765 instanceof class_3966 aim
-				&& aim.method_17782() instanceof class_1657 enemy && enemy.method_6039() && !isFriend(enemy.method_5477().getString())) {
+		if (on("ShieldBreaker") && mc.crosshairTarget instanceof EntityHitResult aim
+				&& aim.getEntity() instanceof PlayerEntity enemy && enemy.isBlocking() && !isFriend(enemy.getName().getString())) {
 			for (int i = 0; i < 9; i++) {
-				if (!p.method_31548().method_5438(i).method_31573(class_3489.field_42612)) continue;
-				p.method_31548().method_61496(i);
+				if (!p.getInventory().getStack(i).isIn(ItemTags.AXES)) continue;
+				p.getInventory().setSelectedSlot(i);
 				break;
 			}
 		}
 
-		if (on("AutoSprint") && mc.field_1690.field_1894.method_1434() && !p.method_5715() && !p.field_5976
-				&& p.method_7344().method_7586() > 6) p.method_5728(true);
+		if (on("AutoSprint") && mc.options.forwardKey.isPressed() && !p.isSneaking() && !p.horizontalCollision
+				&& p.getHungerManager().getFoodLevel() > 6) p.setSprinting(true);
 
 		if (on("AutoTotem") && System.currentTimeMillis() - lastTotemCheck >= get("AutoTotem").get("Check every (ms)")
-				&& p.method_6032() <= get("AutoTotem").get("Below health") && !p.method_6079().method_31574(class_1802.field_8288)) {
+				&& p.getHealth() <= get("AutoTotem").get("Below health") && !p.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
 			lastTotemCheck = System.currentTimeMillis();
 			for (int i = 0; i < 36; i++) {
-				if (!p.method_31548().method_5438(i).method_31574(class_1802.field_8288)) continue;
+				if (!p.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) continue;
 				// hotbar slots are 36-44 in the inventory screen, button 40 = off hand
-				mc.field_1761.method_2906(p.field_7498.field_7763, i < 9 ? i + 36 : i, 40, class_1713.field_7791, p);
+				mc.interactionManager.clickSlot(p.playerScreenHandler.syncId, i < 9 ? i + 36 : i, 40, SlotActionType.SWAP, p);
 				break;
 			}
 		}
 
-		if (on("FastPlace") && mc.field_1690.field_1904.method_1434()) {
+		if (on("FastPlace") && mc.options.useKey.isPressed()) {
 			long gap = 1000L / get("FastPlace").get("Blocks per second");
 			if (System.currentTimeMillis() - lastPlace >= gap) {
 				((ClientAccessor) mc).cowclient$setItemUseCooldown(0);
@@ -325,48 +325,48 @@ public class CowClient implements ClientModInitializer {
 			}
 		}
 
-		if (on("AutoTool") && mc.field_1690.field_1886.method_1434() && mc.field_1765 instanceof class_3965 hit
-				&& hit.method_17783() == class_239.class_240.field_1332) {
-			class_2680 state = mc.field_1687.method_8320(hit.method_17777());
-			int best = p.method_31548().method_67532();
-			float speed = p.method_31548().method_5438(best).method_7924(state);
+		if (on("AutoTool") && mc.options.attackKey.isPressed() && mc.crosshairTarget instanceof BlockHitResult hit
+				&& hit.getType() == HitResult.Type.BLOCK) {
+			BlockState state = mc.world.getBlockState(hit.getBlockPos());
+			int best = p.getInventory().getSelectedSlot();
+			float speed = p.getInventory().getStack(best).getMiningSpeedMultiplier(state);
 			for (int i = 0; i < 9; i++) {
-				float s = p.method_31548().method_5438(i).method_7924(state);
+				float s = p.getInventory().getStack(i).getMiningSpeedMultiplier(state);
 				if (s > speed) { speed = s; best = i; }
 			}
-			p.method_31548().method_61496(best);
+			p.getInventory().setSelectedSlot(best);
 		}
 
-		if (on("Triggerbot") && !p.method_6115() && mc.field_1765 instanceof class_3966 hit
-				&& hit.method_17782() instanceof class_1309 target && target.method_5805()
-				&& !(target instanceof class_1657 && isFriend(target.method_5477().getString()))
-				&& (get("Triggerbot").get("Players only") == 0 || target instanceof class_1657)
-				&& p.method_7261(0.5f) >= get("Triggerbot").get("Charge needed %") / 100f
+		if (on("Triggerbot") && !p.isUsingItem() && mc.crosshairTarget instanceof EntityHitResult hit
+				&& hit.getEntity() instanceof LivingEntity target && target.isAlive()
+				&& !(target instanceof PlayerEntity && isFriend(target.getName().getString()))
+				&& (get("Triggerbot").get("Players only") == 0 || target instanceof PlayerEntity)
+				&& p.getAttackCooldownProgress(0.5f) >= get("Triggerbot").get("Charge needed %") / 100f
 				&& System.currentTimeMillis() - lastAttack >= get("Triggerbot").get("Extra delay (ms)")) {
 			lastAttack = System.currentTimeMillis();
-			mc.field_1761.method_2918(p, target);
-			p.method_6104(class_1268.field_5808);
+			mc.interactionManager.attackEntity(p, target);
+			p.swingHand(Hand.MAIN_HAND);
 		}
 
 		wheelDelta = 0;
 	}
 
-	private static void performAction(class_310 mc, net.minecraft.class_746 p, int action) {
+	private static void performAction(MinecraftClient mc, net.minecraft.client.network.ClientPlayerEntity p, int action) {
 		switch (action) {
 			case 0 -> {
-				if (mc.field_1765 instanceof class_3966 hit && hit.method_17782() instanceof class_1309 living) {
-					mc.field_1761.method_2918(p, living);
-					p.method_6104(class_1268.field_5808);
-				} else if (mc.field_1765 instanceof class_3965 hit && mc.field_1761 != null) {
-					mc.field_1761.method_2910(hit.method_17777(), hit.method_17780());
+				if (mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living) {
+					mc.interactionManager.attackEntity(p, living);
+					p.swingHand(Hand.MAIN_HAND);
+				} else if (mc.crosshairTarget instanceof BlockHitResult hit && mc.interactionManager != null) {
+					mc.interactionManager.attackBlock(hit.getBlockPos(), hit.getSide());
 				}
 			}
-			case 1 -> p.method_6043();
-			case 2 -> p.method_5660(!p.method_5715());
-			case 3 -> p.method_5728(!p.method_5624());
+			case 1 -> p.jump();
+			case 2 -> p.setSneaking(!p.isSneaking());
+			case 3 -> p.setSprinting(!p.isSprinting());
 			case 4 -> {
-				if (mc.field_1765 instanceof class_3965 hit) mc.field_1761.method_2896(p, class_1268.field_5808, hit);
-				else mc.field_1761.method_2919(p, class_1268.field_5808);
+				if (mc.crosshairTarget instanceof BlockHitResult hit) mc.interactionManager.interactBlock(p, Hand.MAIN_HAND, hit);
+				else mc.interactionManager.interactItem(p, Hand.MAIN_HAND);
 			}
 		}
 	}
@@ -479,15 +479,15 @@ public class CowClient implements ClientModInitializer {
 
 	public static void setWheelDelta(double delta) { wheelDelta = delta; }
 
-	public static boolean bindingPressed(Module m, int slot, class_310 mc) {
+	public static boolean bindingPressed(Module m, int slot, MinecraftClient mc) {
 		int code = slot == 1 ? m.key : slot == 2 ? m.key2 : m.key3;
 		return isBindingPressed(code, mc);
 	}
 
-	private static boolean isBindingPressed(int code, class_310 mc) {
+	private static boolean isBindingPressed(int code, MinecraftClient mc) {
 		if (code >= 2000) return wheelDelta != 0 && (code == 2000 ? wheelDelta > 0 : wheelDelta < 0);
-		if (code >= 1000) return GLFW.glfwGetMouseButton(mc.method_22683().method_4490(), code - 1000) == GLFW.GLFW_PRESS;
-		return code >= 0 && class_3675.method_15987(mc.method_22683(), code);
+		if (code >= 1000) return GLFW.glfwGetMouseButton(mc.getWindow().getHandle(), code - 1000) == GLFW.GLFW_PRESS;
+		return code >= 0 && InputUtil.isKeyPressed(mc.getWindow(), code);
 	}
 
 	public static String bindingName(int code) {
@@ -495,6 +495,6 @@ public class CowClient implements ClientModInitializer {
 		if (code == 2000) return "Mouse wheel up";
 		if (code == 2001) return "Mouse wheel down";
 		if (code >= 1000) return "Mouse " + (code - 1000 + 1);
-		return class_3675.class_307.field_1668.method_1447(code).method_27445().getString();
+		return InputUtil.Type.KEYSYM.createFromCode(code).getLocalizedText().getString();
 	}
 }
