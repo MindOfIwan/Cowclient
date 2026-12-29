@@ -72,6 +72,7 @@ public class CowClient implements ClientModInitializer {
 	private static int pendingLungeOriginalSlot = -1;
 	private static int pendingLungeSpearSlot = -1;
 	private static int pendingLungeTicks;
+	private static boolean lungeAttackWasDown;
 
 	static {
 		add("Triggerbot", "Combat", "iron_sword", "Attacks what your crosshair is on").bool("Players only", false).number("Extra delay (ms)", 0, 0, 1000).number("Charge needed %", 100, 50, 100);
@@ -172,8 +173,10 @@ public class CowClient implements ClientModInitializer {
 			if (world.isClient() && on("CrystalOptimizer") && entity instanceof EndCrystalEntity
 					&& !player.hasStatusEffect(StatusEffects.WEAKNESS)) entity.discard();
 			if (world.isClient() && player instanceof ClientPlayerEntity clientPlayer) {
-				if (on("Lunge Swap") && handleLungeSwap(MinecraftClient.getInstance(), clientPlayer, entity))
+				if (on("Lunge Swap") && handleLungeSwap(MinecraftClient.getInstance(), clientPlayer, entity)) {
+					lungeAttackWasDown = MinecraftClient.getInstance().options.attackKey.isPressed();
 					return ActionResult.FAIL;
+				}
 				lastHit = System.currentTimeMillis();
 				if (on("Stun Slam") && player.fallDistance >= get("Stun Slam").get("Fall distance")
 						&& player.getMainHandStack().isIn(ItemTags.AXES) && stunAt == 0) {
@@ -235,12 +238,19 @@ public class CowClient implements ClientModInitializer {
 
 		if (mc.player == null || mc.world == null || mc.interactionManager == null) {
 			clearPendingLunge();
+			lungeAttackWasDown = false;
 			if (on("Freecam")) { get("Freecam").on = false; Freecam.set(false); }
 			Hud.clear();
 			return;
 		}
 		var p = mc.player;
 		advancePendingLunge(mc, p);
+		boolean attackDown = mc.options.attackKey.isPressed();
+		if (mc.currentScreen == null && !on("Freecam") && on("Lunge Swap")
+				&& attackDown && !lungeAttackWasDown
+				&& mc.crosshairTarget instanceof EntityHitResult hit)
+			handleLungeSwap(mc, p, hit.getEntity());
+		lungeAttackWasDown = attackDown;
 		for (int action : actionTriggers) performAction(mc, p, action);
 		if (on("AutoRespawn") && p.isDead()) p.requestRespawn();
 		Freecam.tick();
@@ -367,7 +377,6 @@ public class CowClient implements ClientModInitializer {
 
 		ItemStack spear = player.getInventory().getStack(slot);
 		if (spear.get(DataComponentTypes.PIERCING_WEAPON) == null
-				|| player.getAttackCooldownProgress(0.0f) < 1.0f
 				|| player.getItemCooldownManager().isCoolingDown(spear)) return false;
 
 		int original = player.getInventory().getSelectedSlot();
@@ -424,8 +433,7 @@ public class CowClient implements ClientModInitializer {
 				|| slot < 0 || slot > 8
 				|| slot == original
 				|| !on("Lunge Swap")
-				|| stunAt != 0
-				|| player.getAttackCooldownProgress(0.0f) < 1.0f) return false;
+				|| stunAt != 0) return false;
 
 		ItemStack spear = player.getInventory().getStack(slot);
 		PiercingWeaponComponent piercing = spear.get(DataComponentTypes.PIERCING_WEAPON);
