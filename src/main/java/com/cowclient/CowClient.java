@@ -343,7 +343,7 @@ public class CowClient implements ClientModInitializer {
 	}
 
 	/** 0=Attack, 1=Jump, 2=Sneak, 3=Sprint, 4=Use/Place -- used by the Double Bind slots. */
-	private static void performAction(MinecraftClient mc, PlayerEntity p, int action) {
+	private static void performAction(MinecraftClient mc, net.minecraft.client.network.ClientPlayerEntity p, int action) {
 		switch (action) {
 			case 0 -> {
 				if (mc.crosshairTarget instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living) {
